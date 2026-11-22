@@ -106,9 +106,9 @@ Currently exercises `workspaceStore`.
 
 ## Keyboard Shortcuts
 
-| Shortcut | Action                |
-|----------|-----------------------|
-| `Mod+K`  | Open command palette  |
+| Shortcut | Action               |
+| -------- | -------------------- |
+| `Mod+K`  | Open command palette |
 
 ## Workspace Persistence
 

@@ -1,31 +1,16 @@
 {
   "name": "bun-ghovas",
   "version": "0.0.0",
-  "description": "Browser-native window manager that arranges terminal windows on an infinite canvas",
-  "type": "module",
-  "license": "Apache-2.0",
   "private": true,
+  "description": "Browser-native window manager that arranges terminal windows on an infinite canvas",
+  "license": "Apache-2.0",
+  "type": "module",
   "scripts": {
     "dev": "bun run src/server/index.ts",
     "dist:native": "bunx electrobun build",
     "dist:native:run": "bunx electrobun dev",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
-  },
-  "trustedDependencies": ["node-pty"],
-  "devDependencies": {
-    "@types/bun": "~1.3.14",
-    "@types/react": "^19.3.0",
-    "@types/react-dom": "^19.3.0",
-    "@types/three": "^0.187.0",
-    "bun-plugin-tailwind": "^0.1.2",
-    "electrobun": "^1.18.1",
-    "knip": "^6.45.1",
-    "oxfmt": "^0.78.0",
-    "oxlint": "^1.93.0",
-    "tailwindcss": "^4.3.5",
-    "typescript": "^7.0.2",
-    "vitest": "^5.1.0"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -34,10 +19,27 @@
     "@xyflow/react": "^12.12.1",
     "clsx": "^2.1.1",
     "ghostty-web": "^0.4.0",
-    "lucide-react": "^1.73.0",
+    "lucide-react": "^1.77.0",
     "node-pty": "^1.1.0",
     "react": "^19.3.1",
     "react-aria-components": "^1.22.1",
     "react-dom": "^19.3.1"
-  }
+  },
+  "devDependencies": {
+    "@types/bun": "~1.3.14",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.187.0",
+    "bun-plugin-tailwind": "^0.1.2",
+    "electrobun": "^1.18.1",
+    "knip": "^6.47.0",
+    "oxfmt": "^0.79.0",
+    "oxlint": "^1.94.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.1"
+  },
+  "trustedDependencies": [
+    "node-pty"
+  ]
 }

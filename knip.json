@@ -7,15 +7,6 @@
     "tests/**/*.test.ts",
     "scripts/**/*.ts"
   ],
-  "project": [
-    "src/**/*.{ts,tsx}",
-    "tests/**/*.{ts,tsx}",
-    "scripts/**/*.ts"
-  ],
-  "ignoreDependencies": [
-    "@types/three",
-    "node-pty",
-    "oxlint",
-    "oxfmt"
-  ]
+  "project": ["src/**/*.{ts,tsx}", "tests/**/*.{ts,tsx}", "scripts/**/*.ts"],
+  "ignoreDependencies": ["@types/three", "node-pty", "oxlint", "oxfmt"]
 }
