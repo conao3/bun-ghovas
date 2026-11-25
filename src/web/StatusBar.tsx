@@ -67,7 +67,7 @@ export function StatusBar({
         ))}
       </span>
       <span>
-        {focusedWindowTitle != null ? `${focusedWindowTitle} · ↑↓←→ move · Alt+↑↓←→ resize` : "—"}
+        {focusedWindowTitle != null ? `${focusedWindowTitle} / ↑↓←→ move / Alt+↑↓←→ resize` : "—"}
       </span>
       <span className="flex gap-3 whitespace-nowrap">
         <DialogTrigger>
