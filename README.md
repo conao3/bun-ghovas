@@ -27,7 +27,7 @@ The screenshots in this README use dummy data.
 
 ## Architecture
 
-The frontend is React 19, bundled by `Bun.build` and served from `/main.js`. React Aria Components (RAC) primitives are wrapped in `src/web/components/`. The backend runs under `Bun.serve`, handling HTTP and WebSocket on the same port. A PTY manager (`src/server/pty.ts`) uses the node-pty native module to spawn shells; the workspace store (`src/server/workspaceStore.ts`) persists state to `data/workspace.json`. Terminal sessions communicate over `/ws` with a JSON wire protocol (`open` / `input` / `resize` / `close` / `output` / `exit` / `error`) — see `src/server/pty.ts` for the full message shapes.
+The frontend is React 19, bundled by `Bun.build` and served from `/main.js`. React Aria Components (RAC) primitives are wrapped in `src/web/components/`. The backend runs under `Bun.serve`, handling HTTP and WebSocket on the same port. A PTY manager (`src/server/pty.ts`) uses the node-pty native module to spawn shells; the workspace store (`src/server/workspaceStore.ts`) persists each named workspace to `data/workspaces/<name>.json` (`default` when no name is given). Terminal sessions communicate over `/ws` with a JSON wire protocol (`open` / `input` / `resize` / `close` / `output` / `exit` / `error`) — see `src/server/pty.ts` for the full message shapes.
 
 Canvas surface は `@xyflow/react` v12 が pan / zoom / node positioning / built-in MiniMap / Controls を提供。Window は `nodeTypes.window` の custom node として render され、drag は `dragHandle: ".drag-handle"`、resize は `<NodeResizer>` を経由。terminal / iframe コンテンツは zoom 中も物理サイズを維持するため `useFlowZoom` で逆 transform (`scale(1/zoom)`) を当てる (`src/web/lib/useFlowZoom.ts`)。
 
@@ -36,7 +36,7 @@ src/
 ├── server/
 │   ├── index.ts              # Bun.serve entry — HTTP + WebSocket routing
 │   ├── pty.ts                # PTY manager, node-pty native, /ws handler
-│   └── workspaceStore.ts     # GET/PUT /workspace, data/workspace.json
+│   └── workspaceStore.ts     # Named workspaces, data/workspaces/<name>.json
 ├── shared/
 │   └── types.ts              # Shared TypeScript types
 └── web/
@@ -107,25 +107,46 @@ bun run scripts/pty-smoke.ts
 ## Testing
 
 ```sh
-bun test
+make test
 ```
 
-Currently exercises `workspaceStore`.
+`make test` runs the Vitest suite in `tests/`. `make check` runs the nixfmt and oxfmt format checks, lint, typecheck, and tests; run it inside `nix develop`.
 
 ## Keyboard Shortcuts
 
 ![Command palette listing window and layer commands](images/command-palette.png)
 
-| Shortcut | Action               |
-| -------- | -------------------- |
-| `Mod+K`  | Open command palette |
+| Shortcut | Action                  |
+| -------- | ----------------------- |
+| `Mod+K`  | Toggle command palette  |
+| `Mod+,`  | Open settings           |
+| `Alt+0`  | Cycle next canvas in L0 |
+| `Alt+1`  | Cycle next canvas in L1 |
+| `Alt+2`  | Cycle next canvas in L2 |
+| `Alt+3`  | Cycle next canvas in L3 |
+| `Mod+W`  | Close focused window    |
+| `Mod+]`  | Focus next window       |
+| `Mod+[`  | Focus previous window   |
+
+`Mod` is Cmd or Ctrl. These are the defaults in `src/web/lib/shortcuts.ts`; rebind them in Settings > Keyboard.
 
 ## Workspace Persistence
 
 ```sh
-# Save workspace state
+# Save workspace state (add ?name=<name> for a workspace other than default)
 curl -X PUT -H 'content-type: application/json' \
-  -d '{"workspace":{"layers":{"0":{"canvases":[],"uiMode":"horizontal-tabs","visible":true},"1":{"canvases":[],"uiMode":"horizontal-tabs","visible":true},"2":{"canvases":[],"uiMode":"horizontal-tabs","visible":true},"3":{"canvases":[],"uiMode":"horizontal-tabs","visible":true}}}}' \
+  -d '{"workspace":{
+    "l3":[{"id":"default-l3","name":"L3"}],
+    "l2":[{"id":"default-l2","name":"L2","parentL3":"default-l3"}],
+    "l1":[{"id":"default-l1","name":"L1","parentL2":"default-l2"}],
+    "l0":[{"id":"canvas-1","parentL1":"default-l1","viewport":{"x":0,"y":0,"zoom":1},"nodes":[]}],
+    "layerConfig":{
+      "0":{"uiMode":"horizontal-tabs","visible":true},
+      "1":{"uiMode":"horizontal-tabs","visible":true},
+      "2":{"uiMode":"horizontal-tabs","visible":true},
+      "3":{"uiMode":"horizontal-tabs","visible":true}
+    }
+  }}' \
   http://localhost:3000/workspace
 
 # Load workspace state
