@@ -4,6 +4,10 @@ Browser-native window manager: an infinite canvas where terminal and iframe wind
 
 Concept: [`conao3/idea` projects/bun-ghovas.md](https://github.com/conao3/idea/blob/master/projects/bun-ghovas.md)
 
+![Canvas with two terminal windows and an iframe window under the L1–L3 layer bars](images/canvas.png)
+
+The screenshots in this README use dummy data.
+
 ## Features
 
 - **L0 infinite canvas** — `@xyflow/react` ベースの無限キャンバス (pan / zoom / Background / built-in MiniMap / Controls)。Window は ReactFlow の custom node、drag は title bar の `.drag-handle`、resize は `NodeResizer` で 8 方位対応 (`src/web/Canvas.tsx`)
@@ -105,6 +109,8 @@ bun test
 Currently exercises `workspaceStore`.
 
 ## Keyboard Shortcuts
+
+![Command palette listing window and layer commands](images/command-palette.png)
 
 | Shortcut | Action               |
 | -------- | -------------------- |
