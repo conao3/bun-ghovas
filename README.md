@@ -1,8 +1,8 @@
-<p align="center"><img src="docs/assets/banner.png" alt="bun-ghovas: Browser-native window manager that arranges terminal and iframe windows on an infinite canvas" width="880"></p>
+<p align="center"><img src="docs/assets/banner.png" alt="ghovas: Browser-native window manager that arranges terminal and iframe windows on an infinite canvas" width="880"></p>
 <p align="center"><strong>Browser-native window manager that arranges terminal and iframe windows on an infinite canvas</strong></p>
 <p align="center"><a href="https://github.com/conao3/bun-ghovas/actions/workflows/ci.yml"><img src="https://github.com/conao3/bun-ghovas/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI"></a> <a href="LICENSE"><img src="https://img.shields.io/github/license/conao3/bun-ghovas" alt="License"></a> <a href="https://github.com/conao3/bun-ghovas/stargazers"><img src="https://img.shields.io/github/stars/conao3/bun-ghovas?style=flat" alt="GitHub stars"></a></p>
 <p align="center"><a href="#features">Features</a> | <a href="#architecture">Architecture</a> | <a href="#development">Development</a> | <a href="#license">License</a></p>
-<h1>bun-ghovas</h1>
+<h1>ghovas</h1>
 
 Browser-native window manager: an infinite canvas where terminal and iframe windows live side by side in a multi-layer workspace.
 
