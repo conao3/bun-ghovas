@@ -5,7 +5,7 @@
 - Install dependencies: `nix develop --command bun install`.
 - Check everything: `nix develop --command make check` (nixfmt and oxfmt checks, oxlint and knip, tsc, Vitest).
 - Format: `nix develop --command make fmt`.
-- Test: `nix develop --command make test`. Tests run under Vitest, so don't run `bun test`.
+- Test: `nix develop --command make test`. Tests run under Vitest.
 - Run the server: `nix develop --command make dev` (`PORT`, default 3000).
 - PTY smoke test against a running server: `nix develop --command bun scripts/pty-smoke.ts`.
 
