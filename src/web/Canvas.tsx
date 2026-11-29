@@ -2,7 +2,7 @@ import { useRef, useCallback, useMemo, useEffect } from "react";
 import type { RefObject, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Plus } from "lucide-react";
 import { ReactFlow, Background, Controls, MiniMap, useReactFlow } from "@xyflow/react";
-import type { NodeChange, NodeProps, Viewport } from "@xyflow/react";
+import type { NodeChangeset, NodeProps, Viewport } from "@xyflow/react";
 import type { L0Canvas, WindowState, WorkspaceNode } from "../shared/types";
 import { Window } from "./Window";
 import type { WindowCallbacks } from "./Window";
@@ -306,7 +306,7 @@ export function Canvas({
   );
 
   const handleNodesChange = useCallback(
-    (changes: NodeChange[]) => {
+    (changes: NodeChangeset) => {
       const prev = stateRef.current;
       let nodes = prev.nodes;
       let changed = false;

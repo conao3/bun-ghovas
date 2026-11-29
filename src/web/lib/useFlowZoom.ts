@@ -1,5 +1,5 @@
-import { useStore } from "@xyflow/react";
+import { useViewportStore } from "@xyflow/react";
 
 export function useFlowZoom(): number {
-  return useStore((s) => s.transform[2]);
+  return useViewportStore((s) => s.transform[2]);
 }

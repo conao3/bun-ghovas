@@ -29,7 +29,7 @@ The screenshots in this README use dummy data.
 
 The frontend is React 19, bundled by `Bun.build` and served from `/main.js`. React Aria Components (RAC) primitives are wrapped in `src/web/components/`. The backend runs under `Bun.serve`, handling HTTP and WebSocket on the same port. A PTY manager (`src/server/pty.ts`) uses the node-pty native module to spawn shells; the workspace store (`src/server/workspaceStore.ts`) persists each named workspace to `data/workspaces/<name>.json` (`default` when no name is given). Terminal sessions communicate over `/ws` with a JSON wire protocol (`open` / `input` / `resize` / `close` / `output` / `exit` / `error`) — see `src/server/pty.ts` for the full message shapes.
 
-Canvas surface は `@xyflow/react` v12 が pan / zoom / node positioning / built-in MiniMap / Controls を提供。Window は `nodeTypes.window` の custom node として render され、drag は `dragHandle: ".drag-handle"`、resize は `<NodeResizer>` を経由。terminal / iframe コンテンツは zoom 中も物理サイズを維持するため `useFlowZoom` で逆 transform (`scale(1/zoom)`) を当てる (`src/web/lib/useFlowZoom.ts`)。
+Canvas surface は `@xyflow/react` v13 が pan / zoom / node positioning / built-in MiniMap / Controls を提供。Window は `nodeTypes.window` の custom node として render され、drag は `dragHandle: ".drag-handle"`、resize は `<NodeResizer>` を経由。terminal / iframe コンテンツは zoom 中も物理サイズを維持するため `useFlowZoom` で逆 transform (`scale(1/zoom)`) を当てる (`src/web/lib/useFlowZoom.ts`)。
 
 ```text
 src/
