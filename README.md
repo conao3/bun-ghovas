@@ -77,7 +77,7 @@ bun run dist:native:run
 
 ## Development
 
-Requires Nix flake + direnv (`nix develop` activates the devShell with Bun and node-pty build dependencies).
+Requires Nix with flakes (`nix develop` activates the devShell with Bun and node-pty build dependencies).
 
 One-shot startup via [devo](https://github.com/conao3/rust-devo):
 
