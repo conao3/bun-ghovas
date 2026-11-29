@@ -7,6 +7,11 @@ updates:
     groups:
       bun-minor-patch:
         update-types: [minor, patch]
+    ignore:
+      - dependency-name: "@types/bun"
+        versions: [">=1.4.0"]
+      - dependency-name: electrobun
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
