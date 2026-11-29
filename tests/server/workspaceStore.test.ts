@@ -46,7 +46,7 @@ afterEach(async () => {
 });
 
 describe("workspaceStore", () => {
-  it("returns null when data/workspace.json does not exist", async () => {
+  it("returns null when data/workspaces/default.json does not exist", async () => {
     const result = await loadWorkspace();
     expect(result).toBeNull();
   });
