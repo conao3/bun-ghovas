@@ -6,6 +6,8 @@
 
 Browser-native window manager: an infinite canvas where terminal and iframe windows live side by side in a multi-layer workspace.
 
+The name `ghovas` contracts `ghostty` and `canvas`, from arranging `ghostty-web` terminal windows on an infinite canvas.
+
 Concept: [`conao3/idea` projects/bun-ghovas.md](https://github.com/conao3/idea/blob/master/projects/bun-ghovas.md)
 
 ![Canvas with two terminal windows and an iframe window under the L1–L3 layer bars](images/canvas.png)
