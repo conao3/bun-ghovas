@@ -50,26 +50,6 @@ export function AboutPanel() {
                 GitHub <ExternalLink size={11} aria-hidden />
               </a>
             </li>
-            <li>
-              <a
-                href="https://github.com/conao3/idea/blob/master/projects/bun-ghovas.md"
-                target="_blank"
-                rel="noreferrer"
-                className="text-muted inline-flex items-center gap-1"
-              >
-                Concept <ExternalLink size={11} aria-hidden />
-              </a>
-            </li>
-            <li>
-              <a
-                href="https://github.com/conao3/idea/blob/master/projects/bun-ghovas-design.md"
-                target="_blank"
-                rel="noreferrer"
-                className="text-muted inline-flex items-center gap-1"
-              >
-                Design <ExternalLink size={11} aria-hidden />
-              </a>
-            </li>
           </ul>
         </section>
       </div>

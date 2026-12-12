@@ -8,8 +8,6 @@ Browser-native window manager: an infinite canvas where terminal and iframe wind
 
 The name `ghovas` contracts `ghostty` and `canvas`, from arranging `ghostty-web` terminal windows on an infinite canvas.
 
-Concept: [`conao3/idea` projects/bun-ghovas.md](https://github.com/conao3/idea/blob/master/projects/bun-ghovas.md)
-
 ![Canvas with two terminal windows and an iframe window under the L1–L3 layer bars](images/canvas.png)
 
 The screenshots in this README use dummy data.
@@ -154,11 +152,6 @@ curl -X PUT -H 'content-type: application/json' \
 # Load workspace state
 curl http://localhost:3000/workspace
 ```
-
-## Related Docs
-
-- [Concept: conao3/idea projects/bun-ghovas.md](https://github.com/conao3/idea/blob/master/projects/bun-ghovas.md)
-- [Design prompt: conao3/idea projects/bun-ghovas-design.md](https://github.com/conao3/idea/blob/master/projects/bun-ghovas-design.md)
 
 ## License
 
