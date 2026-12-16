@@ -133,6 +133,31 @@ describe("migrateWorkspace", () => {
     expect(result).toEqual(newFormat);
   });
 
+  it("repairs missing children and recomputes stale derived layers", () => {
+    const input = {
+      l3: [{ id: "top" }, { id: "empty" }],
+      l2: [{ id: "empty-l2", parentL3: "top" }],
+      l1: [{ id: "project", parentL2: "empty-l2" }],
+      l0: [{ id: "canvas", parentL1: "project", viewport: { x: 0, y: 0, zoom: 1 }, nodes: [] }],
+      layerConfig: Object.fromEntries(
+        [0, 1, 2, 3].map((level) => [level, { uiMode: "horizontal-tabs", visible: true }]),
+      ),
+      layers: {},
+    };
+    const result = migrateWorkspace(input);
+    expect(result.l2).toContainEqual({ id: "empty-l2-2", parentL3: "empty" });
+    expect(result.l0).toHaveLength(2);
+    expect(result.layers[3].canvases).toEqual(result.l3);
+    expect(migrateWorkspace(result)).toEqual(result);
+  });
+
+  it("rejects an invalid workspace rather than sending it to the canvas", () => {
+    expect(() => migrateWorkspace(null)).toThrow("invalid workspace layout");
+    expect(() => migrateWorkspace({ l0: null, l1: [], l2: [], l3: [], layerConfig: {} })).toThrow(
+      "invalid workspace layout",
+    );
+  });
+
   it("migrates V2 format to V3 format", () => {
     const v2 = {
       layers: {

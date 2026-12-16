@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { loadWorkspace, saveWorkspace } from "../../src/server/workspaceStore";
+import { loadWorkspace, saveWorkspace, saveNamedWorkspace } from "../../src/server/workspaceStore";
 import type { WorkspaceState } from "../../src/shared/types";
 
 const STATE_A: WorkspaceState = {
@@ -62,6 +62,24 @@ describe("workspaceStore", () => {
     await saveWorkspace(STATE_B);
     const result = await loadWorkspace();
     expect(result).toEqual(STATE_B);
+  });
+
+  it("publishes complete files when saves run concurrently", async () => {
+    await Promise.all([saveWorkspace(STATE_A), saveWorkspace(STATE_B)]);
+    expect([STATE_A, STATE_B]).toContainEqual(await loadWorkspace());
+    expect(await fs.readdir("data/workspaces")).toEqual(["default.json"]);
+  });
+
+  it("lets only one concurrent create win without leaving temporary files", async () => {
+    const results = await Promise.allSettled([
+      saveNamedWorkspace("demo", STATE_A, true),
+      saveNamedWorkspace("demo", STATE_B, true),
+    ]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(results.find((result) => result.status === "rejected")).toMatchObject({
+      reason: { code: "EEXIST" },
+    });
+    expect(await fs.readdir("data/workspaces")).toEqual(["demo.json"]);
   });
 
   it("throws on malformed JSON", async () => {

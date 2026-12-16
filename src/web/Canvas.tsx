@@ -1,4 +1,4 @@
-import { useRef, useCallback, useMemo, useEffect } from "react";
+import { useRef, useCallback, useMemo, useEffect, useLayoutEffect } from "react";
 import type { RefObject, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Plus } from "lucide-react";
 import { ReactFlow, Background, Controls, MiniMap, useReactFlow } from "@xyflow/react";
@@ -7,6 +7,14 @@ import type { L0Canvas, WindowState, WorkspaceNode } from "../shared/types";
 import { Window } from "./Window";
 import type { WindowCallbacks } from "./Window";
 import { CreateWindowFab } from "./CreateWindowFab";
+import {
+  applyWindowChanges,
+  fitWindowViewport,
+  MIN_ZOOM,
+  MAX_ZOOM,
+  MIN_WINDOW_WIDTH,
+  MIN_WINDOW_HEIGHT,
+} from "./lib/canvasGeometry";
 
 function ZoomController({
   setZoomRef,
@@ -29,13 +37,18 @@ function ZoomController({
     },
     [setViewport, getViewport, containerRef],
   );
-  setZoomRef.current = zoomFn;
+  useLayoutEffect(() => {
+    setZoomRef.current = zoomFn;
+    return () => {
+      setZoomRef.current = null;
+    };
+  }, [setZoomRef, zoomFn]);
   return null;
 }
 
 type KeyboardActions = {
   getViewport: () => Viewport;
-  setViewport: (viewport: Viewport) => void;
+  setViewport: (viewport: Viewport, options?: { duration: number }) => void;
   zoomIn: () => void;
   zoomOut: () => void;
   fitView: () => void;
@@ -47,7 +60,12 @@ function KeyboardController({
   keyboardActionsRef: RefObject<KeyboardActions | null>;
 }) {
   const { getViewport, setViewport, zoomIn, zoomOut, fitView } = useReactFlow();
-  keyboardActionsRef.current = { getViewport, setViewport, zoomIn, zoomOut, fitView };
+  useLayoutEffect(() => {
+    keyboardActionsRef.current = { getViewport, setViewport, zoomIn, zoomOut, fitView };
+    return () => {
+      keyboardActionsRef.current = null;
+    };
+  }, [keyboardActionsRef, getViewport, setViewport, zoomIn, zoomOut, fitView]);
   return null;
 }
 
@@ -75,11 +93,15 @@ function WindowNode({ data }: NodeProps) {
 
 const nodeTypes = { window: WindowNode };
 
-function MinimapKeyboardController() {
+function MinimapKeyboardController({
+  containerRef,
+}: {
+  containerRef: RefObject<HTMLDivElement | null>;
+}) {
   const { fitView, setViewport, getViewport } = useReactFlow();
 
   useEffect(() => {
-    const minimap = document.querySelector<HTMLDivElement>(".react-flow__minimap");
+    const minimap = containerRef.current?.querySelector<HTMLDivElement>(".react-flow__minimap");
     if (!minimap) return;
 
     minimap.setAttribute("tabindex", "0");
@@ -99,7 +121,7 @@ function MinimapKeyboardController() {
       }
       if (e.key === "Escape") {
         minimap.blur();
-        document.querySelector<HTMLElement>(".react-flow__pane")?.focus();
+        containerRef.current?.querySelector<HTMLElement>(".react-flow")?.focus();
         return;
       }
       const step = e.shiftKey ? 200 : 50;
@@ -117,7 +139,7 @@ function MinimapKeyboardController() {
 
     minimap.addEventListener("keydown", onKeyDown);
     return () => minimap.removeEventListener("keydown", onKeyDown);
-  }, [fitView, setViewport, getViewport]);
+  }, [fitView, setViewport, getViewport, containerRef]);
 
   return null;
 }
@@ -129,8 +151,9 @@ interface CanvasProps {
   onAddWindow: (node: WorkspaceNode) => void;
   focusedWindowId: string | null;
   onFocusWindow: (id: string) => void;
-  stackOrder: Record<string, number>;
+  stackOrder: ReadonlyMap<string, number>;
   setZoomRef?: RefObject<((zoom: number) => void) | null>;
+  zoomToWindowRef: RefObject<((node: WorkspaceNode) => void) | null>;
 }
 
 export function Canvas({
@@ -142,13 +165,42 @@ export function Canvas({
   onFocusWindow,
   stackOrder,
   setZoomRef,
+  zoomToWindowRef,
 }: CanvasProps) {
   const stateRef = useRef(canvasState);
-  stateRef.current = canvasState;
+  useLayoutEffect(() => {
+    stateRef.current = canvasState;
+  }, [canvasState]);
   const containerRef = useRef<HTMLDivElement>(null);
   const keyboardActionsRef = useRef<KeyboardActions | null>(null);
 
+  useLayoutEffect(() => {
+    zoomToWindowRef.current = (node) => {
+      const container = containerRef.current;
+      if (!container) return;
+      const target = fitWindowViewport(node, {
+        width: container.clientWidth,
+        height: container.clientHeight,
+      });
+      if (!target) return;
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      keyboardActionsRef.current?.setViewport(target, { duration: reducedMotion ? 0 : 250 });
+    };
+    return () => {
+      zoomToWindowRef.current = null;
+    };
+  }, [zoomToWindowRef]);
+
+  const updateCanvas = useCallback(
+    (next: L0Canvas) => {
+      stateRef.current = next;
+      onCanvasChange(next);
+    },
+    [onCanvasChange],
+  );
+
   const handleCanvasKeyDown = useCallback((e: ReactKeyboardEvent) => {
+    if (e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey) return;
     const target = e.target as HTMLElement;
     if (
       target.tagName === "INPUT" ||
@@ -308,47 +360,18 @@ export function Canvas({
   const handleNodesChange = useCallback(
     (changes: NodeChangeset) => {
       const prev = stateRef.current;
-      let nodes = prev.nodes;
-      let changed = false;
-
-      for (const change of changes) {
-        if (change.type === "position" && change.position) {
-          const { x, y } = change.position;
-          const node = nodes.find((n) => n.id === change.id);
-          if (node && node.position.x === x && node.position.y === y) continue;
-          const dragging = change.dragging === true;
-          nodes = nodes.map((n) =>
-            n.id === change.id
-              ? {
-                  ...n,
-                  position: { x, y },
-                  data: dragging ? n.data : { ...n.data, x, y },
-                }
-              : n,
-          );
-          changed = true;
-        } else if (change.type === "dimensions" && change.dimensions) {
-          if (change.resizing === true) continue;
-          const { width, height } = change.dimensions;
-          const node = nodes.find((n) => n.id === change.id);
-          if (node && node.width === width && node.height === height) continue;
-          nodes = nodes.map((n) =>
-            n.id === change.id ? { ...n, width, height, data: { ...n.data, width, height } } : n,
-          );
-          changed = true;
-        }
-      }
-
-      if (changed) {
-        onCanvasChange({ ...prev, nodes });
-      }
+      const nodes = applyWindowChanges(prev.nodes, changes);
+      if (nodes !== prev.nodes) updateCanvas({ ...prev, nodes });
     },
-    [onCanvasChange],
+    [updateCanvas],
   );
 
   useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      const active = document.activeElement as HTMLElement | null;
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey) return;
+      const active = e.target as HTMLElement | null;
       if (!active?.classList.contains("react-flow__node-window")) return;
 
       const nodeId = active.dataset["id"];
@@ -356,9 +379,12 @@ export function Canvas({
 
       if (e.key === "Enter") {
         e.preventDefault();
+        e.stopPropagation();
         onFocusWindow(nodeId);
         const contentArea = active.querySelector<HTMLElement>("[data-window-content]");
-        const focusable = contentArea?.querySelector<HTMLElement>("iframe, canvas, textarea");
+        const focusable = contentArea?.querySelector<HTMLElement>(
+          "iframe, textarea, canvas[tabindex]",
+        );
         focusable?.focus();
         return;
       }
@@ -371,6 +397,7 @@ export function Canvas({
       if (!isArrow) return;
 
       e.preventDefault();
+      e.stopPropagation();
       onFocusWindow(nodeId);
 
       const prev = stateRef.current;
@@ -378,14 +405,15 @@ export function Canvas({
         if (n.id !== nodeId) return n;
 
         if (e.altKey) {
+          if (n.data.minimized) return n;
           const delta = e.shiftKey ? 10 : 1;
           let w = n.width;
           let h = n.height;
 
-          if (e.key === "ArrowRight") w = Math.max(120, w + delta);
-          else if (e.key === "ArrowLeft") w = Math.max(120, w - delta);
-          else if (e.key === "ArrowDown") h = Math.max(60, h + delta);
-          else if (e.key === "ArrowUp") h = Math.max(60, h - delta);
+          if (e.key === "ArrowRight") w = Math.max(MIN_WINDOW_WIDTH, w + delta);
+          else if (e.key === "ArrowLeft") w = Math.max(MIN_WINDOW_WIDTH, w - delta);
+          else if (e.key === "ArrowDown") h = Math.max(MIN_WINDOW_HEIGHT, h + delta);
+          else if (e.key === "ArrowUp") h = Math.max(MIN_WINDOW_HEIGHT, h - delta);
 
           return {
             ...n,
@@ -407,23 +435,23 @@ export function Canvas({
         }
       });
 
-      onCanvasChange({ ...prev, nodes: updatedNodes });
+      updateCanvas({ ...prev, nodes: updatedNodes });
     };
 
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onCanvasChange, onFocusWindow]);
+    container.addEventListener("keydown", handleKeyDown, { capture: true });
+    return () => container.removeEventListener("keydown", handleKeyDown, { capture: true });
+  }, [updateCanvas, onFocusWindow]);
 
   const handleViewportChange = useCallback(
     (viewport: Viewport) => {
       const prev = stateRef.current.viewport;
       if (prev.x === viewport.x && prev.y === viewport.y && prev.zoom === viewport.zoom) return;
-      onCanvasChange({
+      updateCanvas({
         ...stateRef.current,
         viewport: { x: viewport.x, y: viewport.y, zoom: viewport.zoom },
       });
     },
-    [onCanvasChange],
+    [updateCanvas],
   );
 
   const handleCreateIframeWindow = useCallback(
@@ -525,7 +553,7 @@ export function Canvas({
         width: node.width,
         height: node.height,
         className: "focus:outline-none focus-visible:outline-none",
-        zIndex: stackOrder[node.id] ?? 0,
+        zIndex: stackOrder.get(node.id) ?? 0,
         ariaLabel:
           node.data.kind === "terminal"
             ? `Terminal: ${node.data.sessionId ?? "new session"}`
@@ -561,8 +589,8 @@ export function Canvas({
           y: canvasState.viewport.y,
           zoom: canvasState.viewport.zoom,
         }}
-        minZoom={0.25}
-        maxZoom={2}
+        minZoom={MIN_ZOOM}
+        maxZoom={MAX_ZOOM}
         elevateNodesOnSelect={false}
         proOptions={{ hideAttribution: true }}
         ariaLabelConfig={{ "controls.interactive.ariaLabel": "Toggle pan and zoom" }}
@@ -586,7 +614,7 @@ export function Canvas({
         <Background />
         <Controls />
         {setZoomRef && <ZoomController setZoomRef={setZoomRef} containerRef={containerRef} />}
-        <MinimapKeyboardController />
+        <MinimapKeyboardController containerRef={containerRef} />
         <KeyboardController keyboardActionsRef={keyboardActionsRef} />
         <MiniMap
           aria-label="Canvas overview minimap"

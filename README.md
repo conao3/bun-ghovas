@@ -16,10 +16,10 @@ The screenshots in this README use dummy data.
 
 - **L0 infinite canvas** — `@xyflow/react` ベースの無限キャンバス (pan / zoom / Background / built-in MiniMap / Controls)。Window は ReactFlow の custom node、drag は title bar の `.drag-handle`、resize は `NodeResizer` で 8 方位対応 (`src/web/Canvas.tsx`)
 - **L1 / L2 / L3 layer switching** — per-layer UI mode (horizontal-tabs / vertical-tabs / floating capsule) and per-layer visibility (`src/web/LayerBar.tsx`, `src/web/LayerStripFloating.tsx`)
-- **Terminal windows** — backed by ghostty-web + node-pty; per-session scrollback ring buffer and reattach replay (`src/web/components/Terminal.tsx`, `src/web/lib/ptyClient.ts`, `src/server/pty.ts`)
+- **Terminal windows** — backed by ghostty-web and node-pty. The terminal distinguishes connection loss from process exit. Select **Reconnect** to retry; if the original session is still running, the terminal restores its scrollback. Minimizing leaves the session running.
 - **Iframe windows** — with URL bar (`src/web/Window.tsx`)
 - **Window-create FAB** — popover to launch iframe or terminal windows (`src/web/CreateWindowFab.tsx`)
-- **`Mod+K` command palette** (`src/web/CommandPalette.tsx`)
+- **`Mod+K` command palette** — search for a window title and select **Zoom to …** to bring that window to the front and fit it in view on the current canvas.
 - **Bottom status bar** — active L0/L1/L2/L3 IDs and zoom percentage (`src/web/StatusBar.tsx`)
 - **Workspace persistence** — `GET` / `PUT /workspace`, debounce auto-save, boot load。保存形式は ReactFlow native `viewport` + `nodes`。旧形式からの client-side migration は `src/web/lib/workspaceMigration.ts` (`src/server/workspaceStore.ts`, `src/web/lib/workspaceClient.ts`, `src/web/lib/useWorkspacePersistence.ts`)
 - **Terminal session picker** — attach to an existing PTY or configure a new shell/cwd/env before spawning (`src/web/SessionPicker.tsx`)
@@ -104,6 +104,8 @@ bun run src/server/index.ts
 bun run scripts/pty-smoke.ts
 ```
 
+The smoke test creates its own terminal session on the local server. Set `PORT` to target a separate instance. To bind an instance to loopback only, set `HOST=127.0.0.1`.
+
 ## Testing
 
 ```sh
@@ -131,6 +133,9 @@ make test
 `Mod` is Cmd or Ctrl. These are the defaults in `src/web/lib/shortcuts.ts`; rebind them in Settings > Keyboard.
 
 ## Workspace Persistence
+
+The server rejects malformed layouts and invalid names with HTTP 400. Every layer branch must lead to an L0 canvas; an L0 canvas may contain no windows. Viewport values and window geometry must be finite, with positive zoom and window dimensions. When loading older layouts, the client fills in missing child canvases and restores each canvas's saved viewport.
+
 
 ```sh
 # Save workspace state (add ?name=<name> for a workspace other than default)

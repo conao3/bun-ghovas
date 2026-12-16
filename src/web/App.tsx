@@ -164,7 +164,7 @@ export function App() {
   const [welcomeOpen, setWelcomeOpen] = useState(false);
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [focusedWindowId, setFocusedWindowId] = useState<string | null>(null);
-  const [stackOrder, setStackOrder] = useState<Record<string, number>>({});
+  const [stackOrder, setStackOrder] = useState<Map<string, number>>(new Map());
   const [sessionOptsMap, setSessionOptsMap] = useState<
     Map<string, { shell?: string; cwd?: string; env?: Record<string, string> }>
   >(new Map());
@@ -189,10 +189,27 @@ export function App() {
   const { currentName: currentWorkspaceName, switchCurrent: switchWorkspace } =
     useWorkspacePersistence(workspace, setWorkspace);
 
+  const activeCanvas = getActiveL0(workspace, activeIds);
+  const zoomToWindowRef = useRef<((node: WorkspaceNode) => void) | null>(null);
+
+  const handleFocusWindow = useCallback(
+    (id: string) => {
+      setFocusedWindowId(id);
+      setStackOrder((prev) => {
+        const liveIds = new Set(workspace.l0.flatMap((c) => c.nodes.map((n) => n.id)));
+        const next = new Map([...prev].filter(([key]) => key !== id && liveIds.has(key)));
+        next.set(id, 0);
+        return new Map([...next.keys()].map((key, index) => [key, index + 1]));
+      });
+    },
+    [workspace.l0],
+  );
+
   const cycleCanvas = useCallback(
     (level: LayerLevel) => {
       if (!workspace.layers[level].visible) return;
       const canvases = getChildrenAt(workspace, level, activeIds);
+      if (canvases.length === 0) return;
       const currentIdx = canvases.findIndex((c) => c.id === activeIds[level]);
       const nextIdx = (currentIdx + 1) % canvases.length;
       const nextCanvasId = canvases[nextIdx]!.id;
@@ -226,20 +243,22 @@ export function App() {
           e.preventDefault();
           cycleCanvas(level as LayerLevel);
         } else if (def.id === "close-focused-window") {
-          if (focusedWindowId == null) break;
+          if (focusedWindowId == null || !activeCanvas.nodes.some((n) => n.id === focusedWindowId))
+            break;
           const windowId = focusedWindowId;
           e.preventDefault();
           setWorkspace((prev) => {
             const newL0 = prev.l0.map((c) =>
-              c.id === activeIds[0] ? { ...c, nodes: c.nodes.filter((n) => n.id !== windowId) } : c,
+              c.id === activeCanvas.id
+                ? { ...c, nodes: c.nodes.filter((n) => n.id !== windowId) }
+                : c,
             );
             return applyLayers({ ...prev, l0: newL0 });
           });
           setFocusedWindowId(null);
         } else if (def.id === "cycle-next-window" || def.id === "cycle-prev-window") {
-          const canvas = workspace.l0.find((c) => c.id === activeIds[0]);
-          if (!canvas || canvas.nodes.length === 0) break;
-          const nodes = canvas.nodes;
+          const nodes = activeCanvas.nodes;
+          if (nodes.length === 0) break;
           const activeWindowId = document.activeElement
             ?.closest("[data-window-id]")
             ?.getAttribute("data-window-id");
@@ -254,10 +273,12 @@ export function App() {
               : (currentIdx + delta + nodes.length) % nodes.length;
           const targetId = nodes[nextIdx]!.id;
           e.preventDefault();
-          setFocusedWindowId(targetId);
+          handleFocusWindow(targetId);
           setTimeout(() => {
             document
-              .querySelector<HTMLElement>(`.react-flow__node-window[data-id="${targetId}"]`)
+              .querySelector<HTMLElement>(
+                `.react-flow__node-window[data-id="${CSS.escape(targetId)}"]`,
+              )
               ?.focus();
           }, 0);
         }
@@ -266,7 +287,7 @@ export function App() {
     };
     window.addEventListener("keydown", handler, { capture: true });
     return () => window.removeEventListener("keydown", handler, { capture: true });
-  }, [workspace, activeIds, focusedWindowId, cycleCanvas]);
+  }, [workspace.layers, activeCanvas, focusedWindowId, cycleCanvas, handleFocusWindow]);
 
   const handleActiveChange = (level: LayerLevel, id: string) => {
     setActiveIds((prev) => {
@@ -444,8 +465,6 @@ export function App() {
     [workspace],
   );
 
-  const activeCanvas = getActiveL0(workspace, activeIds);
-
   const setZoomRef = useRef<((zoom: number) => void) | null>(null);
 
   const focusedWindowTitle =
@@ -457,14 +476,6 @@ export function App() {
     focusedWindowId != null
       ? (activeCanvas.nodes.find((n) => n.id === focusedWindowId) ?? null)
       : null;
-
-  const handleFocusWindow = useCallback((id: string) => {
-    setFocusedWindowId(id);
-    setStackOrder((prev) => {
-      const max = Object.values(prev).reduce((m, v) => (v > m ? v : m), 0);
-      return { ...prev, [id]: max + 1 };
-    });
-  }, []);
 
   const handleAddWindow = useCallback(
     (node: WorkspaceNode) => {
@@ -511,6 +522,15 @@ export function App() {
   );
 
   const commands: Command[] = [
+    ...activeCanvas.nodes.map((node) => ({
+      id: "zoom-to-" + node.id,
+      label: "Zoom to " + (node.data.title || "Untitled window"),
+      category: "Window",
+      run: () => {
+        handleFocusWindow(node.id);
+        zoomToWindowRef.current?.(node);
+      },
+    })),
     {
       id: "reset-workspace",
       label: "Reset workspace to default",
@@ -673,6 +693,7 @@ export function App() {
           aria-label="Workspace canvas"
         >
           <Canvas
+            key={currentWorkspaceName + ":" + activeCanvas.id}
             canvasState={activeCanvas}
             onCanvasChange={handleCanvasChange}
             onUrlChange={handleUrlChange}
@@ -681,6 +702,7 @@ export function App() {
             onFocusWindow={handleFocusWindow}
             stackOrder={stackOrder}
             setZoomRef={setZoomRef}
+            zoomToWindowRef={zoomToWindowRef}
           />
         </main>
         <StatusBar

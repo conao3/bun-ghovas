@@ -47,7 +47,6 @@ export function useWorkspacePersistence(
       .catch((err) => {
         console.warn("Failed to load workspace:", err);
         toast.show("warning", "workspace load failed: " + (err as Error).message);
-        hydratedRef.current = true;
       });
   }, []);
 
@@ -63,6 +62,7 @@ export function useWorkspacePersistence(
   }, [workspace, currentName]);
 
   function switchCurrent(name: string) {
+    hydratedRef.current = true;
     setCurrentWorkspaceName(name);
     setCurrentName(name);
   }

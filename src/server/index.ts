@@ -6,10 +6,10 @@ import {
   listWorkspaceNames,
   loadNamedWorkspace,
   saveNamedWorkspace,
-  workspaceExists,
+  isWorkspaceName,
   deleteNamedWorkspace,
 } from "./workspaceStore";
-import type { WorkspaceState } from "../shared/types";
+import { isWorkspaceLayout } from "../shared/workspaceValidation";
 
 const PORT = Number(process.env.PORT ?? 3000);
 
@@ -114,6 +114,7 @@ console.log("node-pty native module loaded successfully");
 
 const server = Bun.serve({
   port: PORT,
+  hostname: process.env.HOST,
   idleTimeout: 0,
   async fetch(req, server) {
     const url = new URL(req.url);
@@ -163,52 +164,52 @@ const server = Bun.serve({
       return Response.json({ names, current: "default" });
     }
     if (url.pathname === "/workspaces" && req.method === "POST") {
-      let body: { name?: string; workspace?: WorkspaceState };
+      let body: { name?: unknown; workspace?: unknown } | null;
       try {
         body = await req.json();
       } catch {
         return Response.json({ error: "invalid JSON body" }, { status: 400 });
       }
-      const { name, workspace: ws } = body;
-      if (!name || !/^[a-zA-Z0-9_-]+$/.test(name)) {
+      const { name, workspace: ws } = body ?? {};
+      if (!isWorkspaceName(name)) {
         return Response.json({ error: "name must match [a-zA-Z0-9_-]+" }, { status: 400 });
       }
       if (name === "default") {
         return Response.json({ error: "cannot create: 'default' is reserved" }, { status: 400 });
       }
-      if (await workspaceExists(name)) {
-        return Response.json({ error: `workspace '${name}' already exists` }, { status: 400 });
+      if (!isWorkspaceLayout(ws)) {
+        return Response.json({ error: "invalid workspace layout" }, { status: 400 });
       }
-      if (
-        !ws ||
-        !Array.isArray(ws.l3) ||
-        !Array.isArray(ws.l2) ||
-        !Array.isArray(ws.l1) ||
-        !Array.isArray(ws.l0) ||
-        !ws.layerConfig
-      ) {
-        return Response.json(
-          { error: "workspace must have l3/l2/l1/l0/layerConfig" },
-          { status: 400 },
-        );
+      try {
+        await saveNamedWorkspace(name, ws, true);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        return Response.json({ error: "workspace '" + name + "' already exists" }, { status: 400 });
       }
-      await saveNamedWorkspace(name, ws);
       return Response.json({ ok: true });
     }
     const deleteMatch = url.pathname.match(/^\/workspaces\/([^/]+)$/);
     if (deleteMatch && req.method === "DELETE") {
       const name = deleteMatch[1];
+      if (!isWorkspaceName(name)) {
+        return Response.json({ error: "invalid workspace name" }, { status: 400 });
+      }
       if (name === "default") {
         return Response.json({ error: "cannot delete default workspace" }, { status: 400 });
       }
-      if (!(await workspaceExists(name))) {
-        return Response.json({ error: `workspace '${name}' not found` }, { status: 404 });
+      try {
+        await deleteNamedWorkspace(name);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        return Response.json({ error: "workspace '" + name + "' not found" }, { status: 404 });
       }
-      await deleteNamedWorkspace(name);
       return Response.json({ ok: true });
     }
     if (url.pathname === "/workspace" && req.method === "GET") {
       const name = url.searchParams.get("name") ?? "default";
+      if (!isWorkspaceName(name)) {
+        return Response.json({ error: "invalid workspace name" }, { status: 400 });
+      }
       const workspace = await loadNamedWorkspace(name);
       if (workspace === null) {
         return Response.json({ error: "no workspace saved" }, { status: 404 });
@@ -217,33 +218,18 @@ const server = Bun.serve({
     }
     if (url.pathname === "/workspace" && req.method === "PUT") {
       const name = url.searchParams.get("name") ?? "default";
-      let body: { workspace?: WorkspaceState };
+      if (!isWorkspaceName(name)) {
+        return Response.json({ error: "invalid workspace name" }, { status: 400 });
+      }
+      let body: { workspace?: unknown } | null;
       try {
         body = await req.json();
       } catch {
         return Response.json({ error: "invalid JSON body" }, { status: 400 });
       }
-      const ws = body.workspace;
-      if (
-        !ws ||
-        !Array.isArray(ws.l3) ||
-        !Array.isArray(ws.l2) ||
-        !Array.isArray(ws.l1) ||
-        !Array.isArray(ws.l0) ||
-        !ws.layerConfig
-      ) {
-        return Response.json(
-          { error: "workspace must have l3/l2/l1/l0/layerConfig" },
-          { status: 400 },
-        );
-      }
-      for (const canvas of ws.l0) {
-        if (canvas != null && typeof canvas === "object" && "windows" in canvas) {
-          return Response.json(
-            { error: "legacy workspace shape; client must migrate" },
-            { status: 400 },
-          );
-        }
+      const ws = body?.workspace;
+      if (!isWorkspaceLayout(ws)) {
+        return Response.json({ error: "invalid workspace layout" }, { status: 400 });
       }
       await saveNamedWorkspace(name, ws);
       return Response.json({ ok: true });

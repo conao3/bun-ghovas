@@ -18,7 +18,7 @@ interface TerminalProps {
 export function Terminal({ sessionId, shell, cwd, scrollbackMiB, env }: TerminalProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
-  const [overlay, setOverlay] = useState<string | null>(null);
+  const [overlay, setOverlay] = useState<string | null>("Connecting…");
   const [reconnectKey, setReconnectKey] = useState(0);
   const announce = useAnnounce();
   const toast = useToast();
@@ -35,8 +35,6 @@ export function Terminal({ sessionId, shell, cwd, scrollbackMiB, env }: Terminal
     wasmReady
       .then(() => {
         if (disposed) return;
-        setOverlay(null);
-
         const rootStyle = getComputedStyle(document.documentElement);
         term = new GhosttyTerminal({
           fontSize: 13,
@@ -66,6 +64,8 @@ export function Terminal({ sessionId, shell, cwd, scrollbackMiB, env }: Terminal
           cwd,
           scrollbackMiB,
           env,
+          onOpen: () => setOverlay(null),
+          onDisconnect: () => setOverlay("Disconnected"),
           onOutput: (data) => term?.write(data),
           onExit: (code, signal) => {
             const msg = signal ? `exited (signal ${signal})` : `exited (code ${code ?? "?"})`;
@@ -85,7 +85,7 @@ export function Terminal({ sessionId, shell, cwd, scrollbackMiB, env }: Terminal
         fitAddon.observeResize();
       })
       .catch((err: unknown) => {
-        setOverlay(`init error: ${String(err)}`);
+        if (!disposed) setOverlay(`init error: ${String(err)}`);
       });
 
     return () => {
@@ -99,12 +99,14 @@ export function Terminal({ sessionId, shell, cwd, scrollbackMiB, env }: Terminal
     const prev = prevOverlayRef.current;
     prevOverlayRef.current = overlay;
     if (prev === undefined) return;
-    if (overlay !== null && overlay !== "Reconnecting..." && !overlay.startsWith("init error:")) {
-      announce(`Terminal ${sessionId}: connection lost. Press Reconnect to retry.`, "assertive");
-    } else if (overlay === "Reconnecting...") {
-      announce(`Terminal ${sessionId}: reconnecting…`, "polite");
-    } else if (overlay === null && prev === "Reconnecting...") {
-      announce(`Terminal ${sessionId}: reconnected.`, "polite");
+    if (overlay === "Reconnecting…") {
+      announce("Terminal reconnecting.", "polite");
+    } else if (overlay === null && prev === "Reconnecting…") {
+      announce("Terminal reconnected.", "polite");
+    } else if (overlay === "Disconnected") {
+      announce("Terminal disconnected. Press Reconnect to retry.", "assertive");
+    } else if (overlay && overlay !== "Connecting…") {
+      announce("Terminal " + overlay + ".", "assertive");
     }
   }, [overlay, sessionId, announce]);
 
@@ -123,7 +125,10 @@ export function Terminal({ sessionId, shell, cwd, scrollbackMiB, env }: Terminal
   }, []);
 
   const showReconnect =
-    overlay !== null && !overlay.startsWith("init error:") && overlay !== "Reconnecting...";
+    overlay !== null &&
+    !overlay.startsWith("init error:") &&
+    overlay !== "Reconnecting…" &&
+    overlay !== "Connecting…";
 
   return (
     <div
@@ -143,7 +148,7 @@ export function Terminal({ sessionId, shell, cwd, scrollbackMiB, env }: Terminal
             <Button
               variant="secondary"
               onPress={() => {
-                setOverlay("Reconnecting...");
+                setOverlay("Reconnecting…");
                 setReconnectKey((k) => k + 1);
               }}
             >

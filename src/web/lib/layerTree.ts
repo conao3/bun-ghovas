@@ -62,6 +62,60 @@ export function getChildrenAt(
   return ws.l0.filter((n) => n.parentL1 === l1.id);
 }
 
+// Older workspaces may contain an upper canvas created before child canvases
+// were provisioned automatically. Restore each missing branch without changing existing IDs.
+export function completeWorkspaceTree(ws: BaseWorkspace): BaseWorkspace {
+  function fill<P extends { id: string }, C extends { id: string }>(
+    parents: P[],
+    children: C[],
+    suffix: string,
+    parentOf: (child: C) => string,
+    create: (id: string, parent: string) => C,
+  ): C[] {
+    const ids = new Set(children.map((child) => child.id));
+    const filled = new Set(children.map(parentOf));
+    const additions: C[] = [];
+    for (const parent of parents) {
+      if (filled.has(parent.id)) continue;
+      const base = parent.id + "-" + suffix;
+      let id = base;
+      for (let index = 2; ids.has(id); index++) id = base + "-" + index;
+      ids.add(id);
+      additions.push(create(id, parent.id));
+    }
+    return additions.length ? [...children, ...additions] : children;
+  }
+
+  const l3 = ws.l3.length ? ws.l3 : [{ id: "default-l3", name: "L3" }];
+  const l2 = fill(
+    l3,
+    ws.l2,
+    "l2",
+    (c) => c.parentL3,
+    (id, parentL3) => ({ id, parentL3 }),
+  );
+  const l1 = fill(
+    l2,
+    ws.l1,
+    "l1",
+    (c) => c.parentL2,
+    (id, parentL2) => ({ id, parentL2 }),
+  );
+  const l0 = fill(
+    l1,
+    ws.l0,
+    "l0",
+    (c) => c.parentL1,
+    (id, parentL1) => ({
+      id,
+      parentL1,
+      viewport: { x: 0, y: 0, zoom: 1 },
+      nodes: [],
+    }),
+  );
+  return { l3, l2, l1, l0 };
+}
+
 export function appendCanvas(
   ws: BaseWorkspace,
   level: LayerLevel,
@@ -69,15 +123,21 @@ export function appendCanvas(
   newId: string,
 ): BaseWorkspace {
   if (level === 3) {
-    return { ...ws, l3: [...ws.l3, { id: newId } satisfies L3Canvas] };
+    return completeWorkspaceTree({ ...ws, l3: [...ws.l3, { id: newId }] });
   } else if (level === 2) {
-    return { ...ws, l2: [...ws.l2, { id: newId, parentL3: activeIds[3] } satisfies L2Canvas] };
+    return completeWorkspaceTree({
+      ...ws,
+      l2: [...ws.l2, { id: newId, parentL3: getActiveL3(ws, activeIds).id }],
+    });
   } else if (level === 1) {
-    return { ...ws, l1: [...ws.l1, { id: newId, parentL2: activeIds[2] } satisfies L1Canvas] };
+    return completeWorkspaceTree({
+      ...ws,
+      l1: [...ws.l1, { id: newId, parentL2: getActiveL2(ws, activeIds).id }],
+    });
   }
   const newCanvas: L0Canvas = {
     id: newId,
-    parentL1: activeIds[1],
+    parentL1: getActiveL1(ws, activeIds).id,
     viewport: { x: 0, y: 0, zoom: 1 },
     nodes: [],
   };

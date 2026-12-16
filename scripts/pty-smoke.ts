@@ -1,7 +1,7 @@
 import type { ServerMessage } from "../src/server/pty";
 
 const PORT = Number(process.env.PORT ?? 3000);
-const WS_URL = `ws://localhost:${PORT}/ws`;
+const WS_URL = `ws://127.0.0.1:${PORT}/ws`;
 const SESSION_ID = `smoke-${Date.now()}`;
 const TIMEOUT_MS = 15000;
 
@@ -82,12 +82,13 @@ async function main() {
   ws1.send(JSON.stringify({ type: "open", sessionId: SESSION_ID, cols: 80, rows: 24 }));
   await waitForOpen(ws1);
 
+  // Split markers in the command so the shell echo cannot satisfy the assertion.
   const firstPromise = collectUntilText(ws1, "first");
   ws1.send(
     JSON.stringify({
       type: "input",
       sessionId: SESSION_ID,
-      data: "bash -c 'echo first; sleep 0.5; echo second; sleep 5'\n",
+      data: "printf '%s%s\\n' fir st; sleep 0.5; printf '%s%s\\n' sec ond\n",
     }),
   );
   await firstPromise;

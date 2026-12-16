@@ -12,6 +12,7 @@ import { ContextMenu, MenuItem } from "./components/Menu";
 import { Modal } from "./components/Modal";
 import { recordVisit } from "./lib/iframeUrlHistory";
 import { loadBackendSettings } from "./lib/backendSettings";
+import { MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH } from "./lib/canvasGeometry";
 import { loadConfirmWindowClose } from "./lib/generalSettings";
 import { useFlowZoom } from "./lib/useFlowZoom";
 import { normalizeUrl } from "./lib/normalizeUrl";
@@ -427,8 +428,8 @@ function WindowImpl({
           </div>
         </div>
 
-        {!win.minimized &&
-          (win.kind === "iframe" ? (
+        {win.kind === "iframe" ? (
+          !win.minimized && (
             <div
               data-window-content
               className="flex-1 overflow-hidden bg-surface-dark flex flex-col rounded-b-[5px]"
@@ -557,45 +558,47 @@ function WindowImpl({
                 </div>
               </div>
             </div>
-          ) : (
+          )
+        ) : (
+          <div
+            data-window-content
+            hidden={win.minimized}
+            className="flex-1 overflow-hidden bg-surface-dark rounded-b-[5px]"
+            onPointerDown={(e) => e.stopPropagation()}
+            onWheel={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+            }}
+          >
             <div
-              data-window-content
-              className="flex-1 overflow-hidden bg-surface-dark rounded-b-[5px]"
-              onPointerDown={(e) => e.stopPropagation()}
-              onWheel={(e) => e.stopPropagation()}
-              onKeyDown={(e) => {
-                e.stopPropagation();
+              style={{
+                transform: `scale(${1 / flowZoom})`,
+                transformOrigin: "top left",
+                width: `${100 * flowZoom}%`,
+                height: `${100 * flowZoom}%`,
               }}
             >
-              <div
-                style={{
-                  transform: `scale(${1 / flowZoom})`,
-                  transformOrigin: "top left",
-                  width: `${100 * flowZoom}%`,
-                  height: `${100 * flowZoom}%`,
-                }}
-              >
-                {win.sessionId ? (
-                  <Terminal
-                    sessionId={win.sessionId}
-                    shell={sessionOpts?.shell ?? (backendSettings.shell || undefined)}
-                    cwd={sessionOpts?.cwd ?? (backendSettings.cwd || undefined)}
-                    scrollbackMiB={backendSettings.scrollbackMiB}
-                    env={sessionOpts?.env}
-                  />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center text-white/20 font-mono text-[12px]">
-                    no session bound
-                  </div>
-                )}
-              </div>
+              {win.sessionId ? (
+                <Terminal
+                  sessionId={win.sessionId}
+                  shell={sessionOpts?.shell ?? (backendSettings.shell || undefined)}
+                  cwd={sessionOpts?.cwd ?? (backendSettings.cwd || undefined)}
+                  scrollbackMiB={backendSettings.scrollbackMiB}
+                  env={sessionOpts?.env}
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center text-white/20 font-mono text-[12px]">
+                  no session bound
+                </div>
+              )}
             </div>
-          ))}
+          </div>
+        )}
 
         <NodeResizer
           isVisible={isFocused && !win.minimized}
-          minWidth={120}
-          minHeight={60}
+          minWidth={MIN_WINDOW_WIDTH}
+          minHeight={MIN_WINDOW_HEIGHT}
           lineClassName="!border-transparent"
           handleClassName="!bg-transparent !border-0"
         />

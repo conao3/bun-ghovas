@@ -8,7 +8,8 @@ import type {
   L3Canvas,
   LayerConfig,
 } from "../../shared/types";
-import { computeLayers } from "./layerTree";
+import { completeWorkspaceTree, computeLayers } from "./layerTree";
+import { isWorkspaceLayout } from "../../shared/workspaceValidation";
 
 type LegacyWindow = {
   id: string;
@@ -59,14 +60,22 @@ function migrateL0(canvas: Record<string, unknown>, parentL1: string): L0Canvas 
 }
 
 export function migrateWorkspace(raw: unknown): WorkspaceState {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error("invalid workspace layout");
+  }
   const obj = raw as Record<string, unknown>;
 
   if ("l0" in obj && "l1" in obj && "l2" in obj && "l3" in obj && "layerConfig" in obj) {
-    const ws = obj as unknown as WorkspaceState;
-    if ("layers" in obj) return ws;
-    return { ...ws, layers: computeLayers(ws) };
+    if (![obj.l0, obj.l1, obj.l2, obj.l3].every(Array.isArray)) {
+      throw new Error("invalid workspace layout");
+    }
+    const original = obj as unknown as WorkspaceState;
+    return finishMigration({ ...original, ...completeWorkspaceTree(original) });
   }
 
+  if (obj.layers === null || typeof obj.layers !== "object" || Array.isArray(obj.layers)) {
+    throw new Error("invalid workspace layout");
+  }
   const layers = obj.layers as Record<
     string,
     { canvases: unknown[]; uiMode: string; visible: boolean }
@@ -103,6 +112,10 @@ export function migrateWorkspace(raw: unknown): WorkspaceState {
     } satisfies LayerConfig,
   };
 
-  const ws = { l3, l2, l1, l0, layerConfig };
+  return finishMigration({ ...completeWorkspaceTree({ l3, l2, l1, l0 }), layerConfig });
+}
+
+function finishMigration(ws: Omit<WorkspaceState, "layers">): WorkspaceState {
+  if (!isWorkspaceLayout(ws)) throw new Error("invalid workspace layout");
   return { ...ws, layers: computeLayers(ws) };
 }

@@ -14,24 +14,51 @@ export interface ConnectPtySessionOpts {
   cwd?: string;
   scrollbackMiB?: number;
   env?: Record<string, string>;
+  onOpen: () => void;
   onOutput: (data: string) => void;
   onExit: (code: number | null, signal?: string) => void;
   onError: (message: string) => void;
+  onDisconnect: () => void;
 }
 
 export function connectPtySession(opts: ConnectPtySessionOpts): PtyHandle {
-  const { sessionId, cols, rows, shell, cwd, scrollbackMiB, env, onOutput, onExit, onError } = opts;
+  const {
+    sessionId,
+    shell,
+    cwd,
+    scrollbackMiB,
+    env,
+    onOpen,
+    onOutput,
+    onExit,
+    onError,
+    onDisconnect,
+  } = opts;
+  let { cols, rows } = opts;
+  let state: "connecting" | "opening" | "open" | "finished" = "connecting";
 
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
-  const ws = new WebSocket(`${proto}//${location.host}/ws`);
+  const ws = new WebSocket(proto + "//" + location.host + "/ws");
 
   function send(msg: ClientMessage) {
-    if (ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify(msg));
-    }
+    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
   }
 
+  function finish(notify?: () => void) {
+    if (state === "finished") return;
+    state = "finished";
+    clearTimeout(openTimeout);
+    ws.close();
+    notify?.();
+  }
+
+  const openTimeout = setTimeout(() => {
+    finish(() => onError("timed out opening the terminal session"));
+  }, 10000);
+
   ws.addEventListener("open", () => {
+    if (state !== "connecting") return;
+    state = "opening";
     send({
       type: "open",
       sessionId,
@@ -45,35 +72,55 @@ export function connectPtySession(opts: ConnectPtySessionOpts): PtyHandle {
   });
 
   ws.addEventListener("message", (ev) => {
-    const msg = JSON.parse(ev.data as string) as ServerMessage;
-    if (msg.sessionId !== sessionId && msg.type !== "error") return;
+    if (state === "finished" || state === "connecting") return;
+    let msg: ServerMessage;
+    try {
+      msg = JSON.parse(ev.data as string) as ServerMessage;
+    } catch {
+      finish(() => onError("invalid terminal response"));
+      return;
+    }
+    if (
+      !msg ||
+      (msg.sessionId !== sessionId && !(msg.type === "error" && msg.sessionId === undefined))
+    )
+      return;
     switch (msg.type) {
+      case "open":
+        if (state !== "opening") break;
+        state = "open";
+        clearTimeout(openTimeout);
+        send({ type: "resize", sessionId, cols, rows });
+        onOpen();
+        break;
       case "output":
-        onOutput(msg.data);
+        if (state === "open") onOutput(msg.data);
         break;
       case "exit":
-        onExit(msg.exitCode, msg.signal);
+        finish(() => onExit(msg.exitCode, msg.signal));
         break;
       case "error":
-        onError(msg.message);
+        finish(() => onError(msg.message));
         break;
     }
   });
 
-  ws.addEventListener("error", () => {
-    onError("WebSocket error");
-  });
+  ws.addEventListener("error", () => finish(onDisconnect));
+  ws.addEventListener("close", () => finish(onDisconnect));
 
   return {
     sendInput(data) {
-      send({ type: "input", sessionId, data });
+      if (state === "open") send({ type: "input", sessionId, data });
     },
     resize(c, r) {
-      send({ type: "resize", sessionId, cols: c, rows: r });
+      if (![c, r].every((n) => Number.isInteger(n) && n > 0 && n <= 32767)) return;
+      cols = c;
+      rows = r;
+      if (state === "open") send({ type: "resize", sessionId, cols, rows });
     },
     close() {
-      send({ type: "close", sessionId });
-      ws.close();
+      if (state === "open" || state === "opening") send({ type: "close", sessionId });
+      finish();
     },
   };
 }

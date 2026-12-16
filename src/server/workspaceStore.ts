@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import type { WorkspaceState } from "../shared/types";
 
 const DATA_DIR = "data";
@@ -7,8 +8,12 @@ const LEGACY_WORKSPACE_PATH = `${DATA_DIR}/workspace.json`;
 
 const NAME_RE = /^[a-zA-Z0-9_-]+$/;
 
+export function isWorkspaceName(name: unknown): name is string {
+  return typeof name === "string" && NAME_RE.test(name);
+}
+
 function validateName(name: string): void {
-  if (!NAME_RE.test(name)) {
+  if (!isWorkspaceName(name)) {
     throw Object.assign(new Error(`invalid workspace name: ${name}`), { code: "INVALID_NAME" });
   }
 }
@@ -60,21 +65,24 @@ export async function loadNamedWorkspace(name: string): Promise<WorkspaceState |
   }
 }
 
-export async function saveNamedWorkspace(name: string, state: WorkspaceState): Promise<void> {
+export async function saveNamedWorkspace(
+  name: string,
+  state: Omit<WorkspaceState, "layers">,
+  exclusive = false,
+): Promise<void> {
   validateName(name);
   await fs.mkdir(WORKSPACES_DIR, { recursive: true });
-  const tmp = `${workspacePath(name)}.tmp`;
-  await Bun.write(tmp, JSON.stringify(state));
-  await fs.rename(tmp, workspacePath(name));
-}
-
-export async function workspaceExists(name: string): Promise<boolean> {
-  validateName(name);
+  const target = workspacePath(name);
+  const tmp = target + "." + randomUUID() + ".tmp";
   try {
-    await fs.access(workspacePath(name));
-    return true;
-  } catch {
-    return false;
+    await fs.writeFile(tmp, JSON.stringify(state), { flag: "wx" });
+    if (exclusive) {
+      await fs.link(tmp, target);
+    } else {
+      await fs.rename(tmp, target);
+    }
+  } finally {
+    await fs.rm(tmp, { force: true });
   }
 }
 

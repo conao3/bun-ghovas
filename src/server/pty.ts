@@ -1,6 +1,7 @@
 import { createRequire } from "module";
 import path from "path";
 import fs from "fs";
+import { StringDecoder } from "node:string_decoder";
 import { type RingBuffer, createRingBuffer } from "./ringBuffer.js";
 import type { SessionMeta } from "../shared/types.js";
 
@@ -58,13 +59,10 @@ interface WsSend {
   send(data: string): void;
 }
 
-const nullWs: WsSend = { send: () => {} };
-
 interface Session {
   fd: number;
   pid: number;
-  ws: WsSend;
-  alive: boolean;
+  ws: WsSend | null;
   scrollback: RingBuffer;
   createdAt: number;
 }
@@ -73,34 +71,87 @@ function buildEnv(extra: Partial<Record<string, string>> = {}): string[] {
   return Object.entries({ ...process.env, ...extra }).map(([k, v]) => `${k}=${v ?? ""}`);
 }
 
-async function pollRead(
-  session: Session,
-  sessionId: string,
-  onData: (data: string) => void,
-): Promise<void> {
-  const buf = Buffer.allocUnsafe(65536);
-  while (session.alive) {
+function readOutput(
+  fd: number,
+  buffer: Buffer,
+  onData: (chunk: Buffer) => void,
+): "more" | "wait" | "done" {
+  // Yield on sustained output as well as EAGAIN so one terminal cannot block the others.
+  for (let i = 0; i < 16; i++) {
     try {
-      const n = fs.readSync(session.fd, buf, 0, buf.length, null);
-      if (n > 0) {
-        onData(buf.subarray(0, n).toString("utf8"));
-      }
-    } catch (e: unknown) {
-      const err = e as NodeJS.ErrnoException;
-      if (err.code === "EAGAIN" || err.code === "EWOULDBLOCK") {
-        await new Promise<void>((r) => setTimeout(r, 8));
-      } else {
-        break;
+      const n = fs.readSync(fd, buffer, 0, buffer.length, null);
+      if (n === 0) return "done";
+      onData(buffer.subarray(0, n));
+    } catch (error) {
+      switch ((error as NodeJS.ErrnoException).code) {
+        case "EINTR":
+          continue;
+        case "EAGAIN":
+        case "EWOULDBLOCK":
+          return "wait";
+        default:
+          return "done";
       }
     }
+  }
+  return "more";
+}
+
+function validSize(cols: unknown, rows: unknown): boolean {
+  return [cols, rows].every(
+    (n) => typeof n === "number" && Number.isInteger(n) && n > 0 && n <= 32767,
+  );
+}
+
+function isClientMessage(value: unknown): value is ClientMessage {
+  if (!value || typeof value !== "object") return false;
+  const msg = value as Record<string, unknown>;
+  if (typeof msg.sessionId !== "string" || !msg.sessionId) return false;
+  switch (msg.type) {
+    case "open":
+      return (
+        validSize(msg.cols, msg.rows) &&
+        (msg.shell === undefined || typeof msg.shell === "string") &&
+        (msg.cwd === undefined || typeof msg.cwd === "string") &&
+        (msg.scrollbackMiB === undefined ||
+          (typeof msg.scrollbackMiB === "number" &&
+            Number.isFinite(msg.scrollbackMiB) &&
+            msg.scrollbackMiB > 0)) &&
+        (msg.env === undefined ||
+          (msg.env !== null &&
+            typeof msg.env === "object" &&
+            !Array.isArray(msg.env) &&
+            Object.values(msg.env).every((item) => typeof item === "string")))
+      );
+    case "resize":
+      return validSize(msg.cols, msg.rows);
+    case "input":
+      return typeof msg.data === "string";
+    case "close":
+      return true;
+    default:
+      return false;
   }
 }
 
 export function createPtyManager() {
   const sessions = new Map<string, Session>();
 
-  function send(ws: WsSend, msg: ServerMessage) {
-    ws.send(JSON.stringify(msg));
+  function send(ws: WsSend | null, msg: ServerMessage) {
+    ws?.send(JSON.stringify(msg));
+  }
+
+  function removeSession(id: string, session: Session) {
+    sessions.delete(id);
+    try {
+      fs.closeSync(session.fd);
+    } catch {}
+  }
+
+  function resize(session: Session, cols: number, rows: number) {
+    try {
+      ptyNative.resize(session.fd, cols, rows);
+    } catch {}
   }
 
   function openSession(ws: WsSend, msg: Extract<ClientMessage, { type: "open" }>) {
@@ -109,6 +160,7 @@ export function createPtyManager() {
     if (sessions.has(sessionId)) {
       const session = sessions.get(sessionId)!;
       session.ws = ws;
+      resize(session, cols, rows);
       send(ws, { type: "open", sessionId });
       if (session.scrollback.byteLength() > 0) {
         const data = Buffer.concat(session.scrollback.snapshot()).toString("utf8");
@@ -119,7 +171,24 @@ export function createPtyManager() {
 
     const shellPath = shell ?? process.env.SHELL ?? "/bin/sh";
     const cwdPath = cwd && cwd.length > 0 ? cwd : process.cwd();
-    const scrollbackBytes = Math.max(1, Math.floor((scrollbackMiB ?? 1) * 1024 * 1024));
+    const scrollbackBytes = Math.max(1, Math.floor(Math.min(scrollbackMiB ?? 1, 64) * 1024 * 1024));
+
+    let session: Session;
+    const buffer = Buffer.allocUnsafe(65536);
+    const decoder = new StringDecoder("utf8");
+    function publish(data: string) {
+      if (!data) return;
+      session.scrollback.append(Buffer.from(data, "utf8"));
+      send(session.ws, { type: "output", sessionId, data });
+    }
+    const readChunk = (chunk: Buffer) => publish(decoder.write(chunk));
+    async function poll() {
+      while (sessions.get(sessionId) === session) {
+        const result = readOutput(session.fd, buffer, readChunk);
+        if (result === "done") return;
+        await Bun.sleep(result === "wait" ? 8 : 0);
+      }
+    }
 
     try {
       const result = ptyNative.fork(
@@ -134,42 +203,34 @@ export function createPtyManager() {
         true,
         helperPath,
         (code: number, signal: number) => {
-          const s = sessions.get(sessionId);
-          if (s) {
-            s.alive = false;
-            try {
-              fs.closeSync(s.fd);
-            } catch {}
-            send(s.ws, {
-              type: "exit",
-              sessionId,
-              exitCode: code,
-              signal: signal !== 0 ? String(signal) : undefined,
-            });
-            sessions.delete(sessionId);
+          // A closing session can be replaced before its native exit callback runs.
+          if (sessions.get(sessionId) !== session) return;
+          try {
+            readOutput(session.fd, buffer, readChunk);
+            publish(decoder.end());
+          } finally {
+            removeSession(sessionId, session);
           }
+          send(session.ws, {
+            type: "exit",
+            sessionId,
+            exitCode: code,
+            signal: signal !== 0 ? String(signal) : undefined,
+          });
         },
       );
 
-      const session: Session = {
+      session = {
         fd: result.fd,
         pid: result.pid,
         ws,
-        alive: true,
         scrollback: createRingBuffer(scrollbackBytes),
         createdAt: Date.now(),
       };
       sessions.set(sessionId, session);
 
-      pollRead(session, sessionId, (data) => {
-        const s = sessions.get(sessionId);
-        if (s) {
-          s.scrollback.append(Buffer.from(data, "utf8"));
-          send(s.ws, { type: "output", sessionId, data });
-        }
-      });
-
       send(ws, { type: "open", sessionId });
+      void poll();
     } catch (err) {
       send(ws, { type: "error", sessionId, message: String(err) });
     }
@@ -177,11 +238,16 @@ export function createPtyManager() {
 
   function handleMessage(ws: WsSend, raw: string | Buffer) {
     const text = typeof raw === "string" ? raw : raw.toString("utf8");
-    let msg: ClientMessage;
+    let msg: unknown;
     try {
-      msg = JSON.parse(text) as ClientMessage;
+      msg = JSON.parse(text);
     } catch {
       send(ws, { type: "error", message: "invalid JSON" });
+      return;
+    }
+
+    if (!isClientMessage(msg)) {
+      send(ws, { type: "error", message: "invalid PTY message" });
       return;
     }
 
@@ -191,7 +257,7 @@ export function createPtyManager() {
         break;
       case "input": {
         const s = sessions.get(msg.sessionId);
-        if (s?.alive) {
+        if (s?.ws === ws) {
           const buf = Buffer.from(msg.data, "utf8");
           try {
             fs.writeSync(s.fd, buf, 0, buf.length, null);
@@ -201,22 +267,16 @@ export function createPtyManager() {
       }
       case "resize": {
         const s = sessions.get(msg.sessionId);
-        if (s?.alive) {
-          try {
-            ptyNative.resize(s.fd, msg.cols, msg.rows);
-          } catch {}
-        }
+        if (s?.ws === ws) resize(s, msg.cols, msg.rows);
         break;
       }
       case "close": {
         const s = sessions.get(msg.sessionId);
-        if (s) {
-          s.alive = false;
-          s.scrollback.clear();
+        if (s?.ws === ws) {
           try {
             process.kill(s.pid, "SIGHUP");
           } catch {}
-          sessions.delete(msg.sessionId);
+          removeSession(msg.sessionId, s);
         }
         break;
       }
@@ -226,7 +286,7 @@ export function createPtyManager() {
   function cleanup(ws: WsSend) {
     for (const session of sessions.values()) {
       if (session.ws === ws) {
-        session.ws = nullWs;
+        session.ws = null;
       }
     }
   }
@@ -234,7 +294,7 @@ export function createPtyManager() {
   function listSessions(): SessionMeta[] {
     return Array.from(sessions.entries()).map(([id, s]) => ({
       id,
-      alive: s.alive,
+      alive: true,
       createdAt: s.createdAt,
     }));
   }
