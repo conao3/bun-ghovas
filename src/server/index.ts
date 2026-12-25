@@ -1,6 +1,7 @@
 import tailwind from "bun-plugin-tailwind";
 import { watch } from "fs";
 import { createPtyManager } from "./pty";
+import { isAllowedOrigin } from "./requestOrigin";
 import {
   migrateFromLegacy,
   listWorkspaceNames,
@@ -118,6 +119,9 @@ const server = Bun.serve({
   idleTimeout: 0,
   async fetch(req, server) {
     const url = new URL(req.url);
+    if ((url.pathname === "/ws" || req.method !== "GET") && !isAllowedOrigin(req.headers)) {
+      return Response.json({ error: "cross-origin request rejected" }, { status: 403 });
+    }
     if (url.pathname === "/dev-events") {
       const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
       const writer = writable.getWriter();

@@ -3,6 +3,8 @@ import path from "path";
 import fs from "fs";
 import { StringDecoder } from "node:string_decoder";
 import { type RingBuffer, createRingBuffer } from "./ringBuffer.js";
+import { type WriteQueue, createWriteQueue } from "./writeQueue.js";
+import { setCloseOnExec } from "./closeOnExec.js";
 import type { SessionMeta } from "../shared/types.js";
 
 const req = createRequire(import.meta.url);
@@ -57,13 +59,19 @@ export type ServerMessage =
 
 interface WsSend {
   send(data: string): void;
+  getBufferedAmount(): number;
 }
+
+const MAX_PENDING_INPUT_BYTES = 16 * 1024 * 1024;
+// Bun drops messages once a socket buffers 16 MiB, so stop reading the PTY well before that.
+const MAX_BUFFERED_OUTPUT_BYTES = 1024 * 1024;
 
 interface Session {
   fd: number;
   pid: number;
   ws: WsSend | null;
   scrollback: RingBuffer;
+  input: WriteQueue;
   createdAt: number;
 }
 
@@ -184,9 +192,12 @@ export function createPtyManager() {
     const readChunk = (chunk: Buffer) => publish(decoder.write(chunk));
     async function poll() {
       while (sessions.get(sessionId) === session) {
-        const result = readOutput(session.fd, buffer, readChunk);
+        session.input.flush();
+        const congested = (session.ws?.getBufferedAmount() ?? 0) > MAX_BUFFERED_OUTPUT_BYTES;
+        const result = congested ? "wait" : readOutput(session.fd, buffer, readChunk);
         if (result === "done") return;
-        await Bun.sleep(result === "wait" ? 8 : 0);
+        const idleMs = session.input.byteLength() > 0 ? 1 : 8;
+        await Bun.sleep(result === "wait" ? idleMs : 0);
       }
     }
 
@@ -220,11 +231,17 @@ export function createPtyManager() {
         },
       );
 
+      const { fd } = result;
+      setCloseOnExec(fd);
       session = {
-        fd: result.fd,
+        fd,
         pid: result.pid,
         ws,
         scrollback: createRingBuffer(scrollbackBytes),
+        input: createWriteQueue(
+          (data) => fs.writeSync(fd, data, 0, data.length, null),
+          MAX_PENDING_INPUT_BYTES,
+        ),
         createdAt: Date.now(),
       };
       sessions.set(sessionId, session);
@@ -257,11 +274,12 @@ export function createPtyManager() {
         break;
       case "input": {
         const s = sessions.get(msg.sessionId);
-        if (s?.ws === ws) {
-          const buf = Buffer.from(msg.data, "utf8");
-          try {
-            fs.writeSync(s.fd, buf, 0, buf.length, null);
-          } catch {}
+        if (s?.ws === ws && !s.input.push(Buffer.from(msg.data, "utf8"))) {
+          send(ws, {
+            type: "error",
+            sessionId: msg.sessionId,
+            message: "terminal input buffer is full",
+          });
         }
         break;
       }

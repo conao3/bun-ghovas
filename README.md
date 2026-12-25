@@ -36,6 +36,10 @@ src/
 ├── server/
 │   ├── index.ts              # Bun.serve entry — HTTP + WebSocket routing
 │   ├── pty.ts                # PTY manager, node-pty native, /ws handler
+│   ├── ringBuffer.ts         # Bounded scrollback for reattaching
+│   ├── writeQueue.ts         # Ordered, bounded PTY input
+│   ├── closeOnExec.ts        # Keeps PTY descriptors out of other shells
+│   ├── requestOrigin.ts      # Same-origin check for WebSocket and writes
 │   └── workspaceStore.ts     # Named workspaces, data/workspaces/<name>.json
 ├── shared/
 │   └── types.ts              # Shared TypeScript types
@@ -105,6 +109,8 @@ bun run scripts/pty-smoke.ts
 ```
 
 The smoke test creates its own terminal session on the local server. Set `PORT` to target a separate instance. To bind an instance to loopback only, set `HOST=127.0.0.1`.
+
+The server answers WebSocket handshakes and non-GET requests with HTTP 403 when their `Origin` host does not match `Host` or `X-Forwarded-Host`. A reverse proxy must pass the public host in one of these headers. Clients that send no `Origin`, such as `curl` and the smoke test, are accepted.
 
 ## Testing
 
