@@ -69,3 +69,17 @@ describe("workspace layout validation", () => {
     expect(isWorkspaceLayout({ ...input, l0: [{ ...canvas, nodes: [node, node] }] })).toBe(false);
   });
 });
+
+it("persists only HTTP stream sources without terminal bindings", () => {
+  const input = layout();
+  const data = input.l0[0]!.nodes[0]!.data;
+  data.kind = "stream";
+  for (const url of [undefined, "", 5, "file:///tmp/events", "https://user:pass@example.com"]) {
+    Object.assign(data, { url });
+    expect(isWorkspaceLayout(input)).toBe(false);
+  }
+  Object.assign(data, { url: "https://example.com/events" });
+  expect(isWorkspaceLayout(input)).toBe(true);
+  Object.assign(data, { sessionId: "pty" });
+  expect(isWorkspaceLayout(input)).toBe(false);
+});

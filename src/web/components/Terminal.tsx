@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { Lock, LockOpen } from "lucide-react";
+import type { ControlState } from "../../server/pty";
 import { init, Terminal as GhosttyTerminal, FitAddon } from "ghostty-web";
 import { connectPtySession, type PtyHandle } from "../lib/ptyClient";
 import { useAnnounce } from "../lib/LiveAnnouncer";
@@ -16,6 +18,8 @@ interface TerminalProps {
 }
 
 export function Terminal({ sessionId, shell, cwd, scrollbackMiB, env }: TerminalProps) {
+  const client = useRef<PtyHandle | null>(null);
+  const [control, setControl] = useState<ControlState | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [overlay, setOverlay] = useState<string | null>("Connecting…");
@@ -64,6 +68,7 @@ export function Terminal({ sessionId, shell, cwd, scrollbackMiB, env }: Terminal
           cwd,
           scrollbackMiB,
           env,
+          onControl: setControl,
           onOpen: () => setOverlay(null),
           onDisconnect: () => setOverlay("Disconnected"),
           onOutput: (data) => term?.write(data),
@@ -80,6 +85,7 @@ export function Terminal({ sessionId, shell, cwd, scrollbackMiB, env }: Terminal
           },
         });
 
+        client.current = handle;
         term.onData((data) => handle?.sendInput(data));
         term.onResize(({ cols: c, rows: r }) => handle?.resize(c, r));
         fitAddon.observeResize();
@@ -90,6 +96,7 @@ export function Terminal({ sessionId, shell, cwd, scrollbackMiB, env }: Terminal
 
     return () => {
       disposed = true;
+      client.current = null;
       handle?.close();
       term?.dispose();
     };
@@ -133,14 +140,60 @@ export function Terminal({ sessionId, shell, cwd, scrollbackMiB, env }: Terminal
   return (
     <div
       ref={wrapperRef}
-      className="relative w-full h-full"
+      className="relative flex flex-col w-full h-full"
       onPointerDown={(e) => e.stopPropagation()}
       onWheel={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         e.stopPropagation();
       }}
     >
-      <div ref={containerRef} className="w-full h-full" />
+      {control && !overlay && (
+        <div className="flex items-center gap-2 px-2 py-1 bg-surface-dark-elevated text-on-dark-strong text-xs overflow-x-auto whitespace-nowrap shrink-0">
+          <span>Viewer {control.viewer}</span>
+          {control.owner === control.viewer ? (
+            <>
+              <span role="status" className="flex items-center gap-1">
+                <LockOpen size={13} /> In control
+              </span>
+              <Button variant="ghost" onPress={() => client.current?.release()}>
+                Release
+              </Button>
+              {control.viewers.length > 1 && (
+                <select
+                  aria-label="Transfer terminal control"
+                  className="bg-surface-dark"
+                  value=""
+                  onChange={(e) => client.current?.transfer(e.target.value)}
+                >
+                  <option value="" disabled>
+                    Transfer to...
+                  </option>
+                  {control.viewers
+                    .filter((id) => id !== control.viewer)
+                    .map((id) => (
+                      <option key={id} value={id}>
+                        Viewer {id}
+                      </option>
+                    ))}
+                </select>
+              )}
+            </>
+          ) : (
+            <>
+              <span role="status" className="flex items-center gap-1">
+                <Lock size={13} />{" "}
+                {control.owner ? "Controlled by viewer " + control.owner : "Read only"}
+              </span>
+              {!control.owner && (
+                <Button variant="ghost" onPress={() => client.current?.acquire()}>
+                  Acquire control
+                </Button>
+              )}
+            </>
+          )}
+        </div>
+      )}
+      <div ref={containerRef} className="w-full flex-1 min-h-0" />
       {overlay && (
         <div className="absolute bottom-0 left-0 right-0 py-1 px-2 bg-black/75 text-error font-mono text-[12px] flex items-center gap-2">
           <span>{overlay}</span>

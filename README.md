@@ -1,10 +1,10 @@
-<p align="center"><img src="docs/assets/banner.png" alt="ghovas: Browser-native window manager that arranges terminal and iframe windows on an infinite canvas" width="880"></p>
-<p align="center"><strong>Browser-native window manager that arranges terminal and iframe windows on an infinite canvas</strong></p>
+<p align="center"><img src="docs/assets/banner.png" alt="ghovas: Browser-native window manager that arranges terminal, stream and iframe windows on an infinite canvas" width="880"></p>
+<p align="center"><strong>Browser-native window manager that arranges terminal, stream and iframe windows on an infinite canvas</strong></p>
 <p align="center"><a href="https://github.com/conao3/bun-ghovas/actions/workflows/ci.yml"><img src="https://github.com/conao3/bun-ghovas/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI"></a> <a href="LICENSE"><img src="https://img.shields.io/github/license/conao3/bun-ghovas" alt="License"></a> <a href="https://github.com/conao3/bun-ghovas/stargazers"><img src="https://img.shields.io/github/stars/conao3/bun-ghovas?style=flat" alt="GitHub stars"></a></p>
 <p align="center"><a href="#features">Features</a> | <a href="#architecture">Architecture</a> | <a href="#development">Development</a> | <a href="#license">License</a></p>
 <h1>ghovas</h1>
 
-Browser-native window manager: an infinite canvas where terminal and iframe windows live side by side in a multi-layer workspace.
+Arrange terminal, stream and iframe windows side by side on an infinite canvas in a multi-layer workspace.
 
 The name `ghovas` contracts `ghostty` and `canvas`, from arranging `ghostty-web` terminal windows on an infinite canvas.
 
@@ -17,8 +17,13 @@ The screenshots in this README use dummy data.
 - **L0 infinite canvas** — `@xyflow/react` ベースの無限キャンバス (pan / zoom / Background / built-in MiniMap / Controls)。Window は ReactFlow の custom node、drag は title bar の `.drag-handle`、resize は `NodeResizer` で 8 方位対応 (`src/web/Canvas.tsx`)
 - **L1 / L2 / L3 layer switching** — per-layer UI mode (horizontal-tabs / vertical-tabs / floating capsule) and per-layer visibility (`src/web/LayerBar.tsx`, `src/web/LayerStripFloating.tsx`)
 - **Terminal windows** — backed by ghostty-web and node-pty. The terminal distinguishes connection loss from process exit. Select **Reconnect** to retry; if the original session is still running, the terminal restores its scrollback. Minimizing leaves the session running.
+  - To share a PTY, choose **Terminal** and attach to an existing session. Each viewer sees the shared output and a viewer number. The first viewer controls input and size. The lock indicator identifies the controller.
+  - Choose **Transfer to...** to hand control directly to another viewer, or **Release** to let any viewer choose **Acquire control**. If the controller leaves, remaining viewers can acquire control. Closing the last window ends the session. An unexpected disconnect preserves it for reconnection.
+- **Stream windows** display the latest 500 events from an HTTP or HTTPS URL. Choose **Stream** from the create menu. The browser fetches without credentials, so cross-origin sources must allow CORS. Workspace files store the URL. Avoid secrets in URLs.
+  - Serve SSE with `Content-Type: text/event-stream` or send one JSON value per line. SSE event names and JSON fields such as `type`, `event` and `level` label each row. Invalid JSON and records over 65,536 characters produce warnings while reading continues.
+  - Filter by label or payload. **Pause scroll** keeps receiving events and **Resume scroll** jumps to the latest match. **Clear** empties the local view. **Reconnect** starts a fresh request. Minimizing keeps the subscription active and closing cancels it.
 - **Iframe windows** — with URL bar (`src/web/Window.tsx`)
-- **Window-create FAB** — popover to launch iframe or terminal windows (`src/web/CreateWindowFab.tsx`)
+- **Create window** opens a menu for iframe, stream and terminal windows (`src/web/CreateWindowFab.tsx`)
 - **`Mod+K` command palette** — search for a window title and select **Zoom to …** to bring that window to the front and fit it in view on the current canvas.
 - **Bottom status bar** — active L0/L1/L2/L3 IDs and zoom percentage (`src/web/StatusBar.tsx`)
 - **Workspace persistence** — `GET` / `PUT /workspace`, debounce auto-save, boot load。保存形式は ReactFlow native `viewport` + `nodes`。旧形式からの client-side migration は `src/web/lib/workspaceMigration.ts` (`src/server/workspaceStore.ts`, `src/web/lib/workspaceClient.ts`, `src/web/lib/useWorkspacePersistence.ts`)

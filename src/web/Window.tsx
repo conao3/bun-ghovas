@@ -7,6 +7,7 @@ import type { WindowState } from "../shared/types";
 import { Button } from "./components/Button";
 import { TextField } from "./components/TextField";
 import { UrlComboBox } from "./components/UrlComboBox";
+import { Stream } from "./components/Stream";
 import { Terminal } from "./components/Terminal";
 import { ContextMenu, MenuItem } from "./components/Menu";
 import { Modal } from "./components/Modal";
@@ -578,7 +579,9 @@ function WindowImpl({
                 height: `${100 * flowZoom}%`,
               }}
             >
-              {win.sessionId ? (
+              {win.kind === "stream" && win.url ? (
+                <Stream key={win.url} url={win.url} />
+              ) : win.sessionId ? (
                 <Terminal
                   sessionId={win.sessionId}
                   shell={sessionOpts?.shell ?? (backendSettings.shell || undefined)}

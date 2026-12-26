@@ -1,5 +1,15 @@
 import type { WorkspaceState } from "./types";
 
+export function isStreamUrl(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  try {
+    const url = new URL(value);
+    return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -64,7 +74,8 @@ function validNodes(nodes: unknown): boolean {
       !isRecord(data) ||
       data.id !== node.id ||
       typeof data.title !== "string" ||
-      (data.kind !== "terminal" && data.kind !== "iframe") ||
+      (data.kind !== "terminal" && data.kind !== "iframe" && data.kind !== "stream") ||
+      (data.kind === "stream" && (!isStreamUrl(data.url) || data.sessionId !== undefined)) ||
       !isNumber(data.x) ||
       !isNumber(data.y) ||
       !isPositive(data.width) ||

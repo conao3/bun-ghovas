@@ -454,8 +454,8 @@ export function Canvas({
     [updateCanvas],
   );
 
-  const handleCreateIframeWindow = useCallback(
-    (url: string) => {
+  const handleCreateUrlWindow = useCallback(
+    (url: string, kind: "stream" | "iframe") => {
       const containerW = containerRef.current?.clientWidth ?? 800;
       const containerH = containerRef.current?.clientHeight ?? 600;
       const width = 480;
@@ -474,7 +474,16 @@ export function Canvas({
         position: { x, y },
         width,
         height,
-        data: { id, kind: "iframe", url, title, x, y, width, height },
+        data: {
+          id,
+          kind,
+          url,
+          title: kind === "stream" ? "Stream: " + title : title,
+          x,
+          y,
+          width,
+          height,
+        },
       };
       onAddWindow(node);
       onFocusWindow(id);
@@ -557,7 +566,7 @@ export function Canvas({
         ariaLabel:
           node.data.kind === "terminal"
             ? `Terminal: ${node.data.sessionId ?? "new session"}`
-            : `iframe: ${node.data.url ?? "(no url)"}`,
+            : `${node.data.kind}: ${node.data.url ?? "(no url)"}`,
         data: {
           win: node.data,
           isFocused: focusedWindowId === node.id,
@@ -652,7 +661,7 @@ export function Canvas({
         )}
       </ReactFlow>
       <CreateWindowFab
-        onCreateIframeWindow={handleCreateIframeWindow}
+        onCreateUrlWindow={handleCreateUrlWindow}
         onCreateTerminalWindow={handleCreateTerminalWindow}
         windowTitles={windowTitles}
       />

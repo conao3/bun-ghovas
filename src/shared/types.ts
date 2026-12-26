@@ -4,7 +4,7 @@ export interface SessionMeta {
   createdAt: number;
 }
 
-type WindowKind = "terminal" | "iframe";
+type WindowKind = "terminal" | "iframe" | "stream";
 
 export interface WindowState {
   id: string;

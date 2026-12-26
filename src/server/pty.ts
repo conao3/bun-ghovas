@@ -47,12 +47,20 @@ export type ClientMessage =
       cols: number;
       rows: number;
     }
+  | { type: "acquire" | "release"; sessionId: string }
+  | { type: "transfer"; sessionId: string; target: string }
   | { type: "input"; sessionId: string; data: string }
   | { type: "resize"; sessionId: string; cols: number; rows: number }
   | { type: "close"; sessionId: string };
 
+export interface ControlState {
+  viewer: string;
+  owner: string | null;
+  viewers: string[];
+}
+
 export type ServerMessage =
-  | { type: "open"; sessionId: string }
+  | ({ type: "open" | "control"; sessionId: string } & ControlState)
   | { type: "error"; sessionId?: string; message: string }
   | { type: "output"; sessionId: string; data: string }
   | { type: "exit"; sessionId: string; exitCode: number | null; signal?: string };
@@ -69,7 +77,8 @@ const MAX_BUFFERED_OUTPUT_BYTES = 1024 * 1024;
 interface Session {
   fd: number;
   pid: number;
-  ws: WsSend | null;
+  viewers: Map<WsSend, string>;
+  owner: WsSend | null;
   scrollback: RingBuffer;
   input: WriteQueue;
   createdAt: number;
@@ -135,6 +144,10 @@ function isClientMessage(value: unknown): value is ClientMessage {
       return validSize(msg.cols, msg.rows);
     case "input":
       return typeof msg.data === "string";
+    case "transfer":
+      return typeof msg.target === "string" && msg.target.length > 0;
+    case "acquire":
+    case "release":
     case "close":
       return true;
     default:
@@ -145,8 +158,29 @@ function isClientMessage(value: unknown): value is ClientMessage {
 export function createPtyManager() {
   const sessions = new Map<string, Session>();
 
-  function send(ws: WsSend | null, msg: ServerMessage) {
-    ws?.send(JSON.stringify(msg));
+  let nextViewer = 1;
+
+  function send(ws: WsSend, msg: ServerMessage) {
+    ws.send(JSON.stringify(msg));
+  }
+
+  function broadcast(session: Session, msg: ServerMessage) {
+    const frame = JSON.stringify(msg);
+    for (const ws of session.viewers.keys()) ws.send(frame);
+  }
+
+  function announce(sessionId: string, session: Session, opening?: WsSend) {
+    const viewers = Array.from(session.viewers.values());
+    const owner = session.owner ? session.viewers.get(session.owner)! : null;
+    for (const [ws, viewer] of session.viewers) {
+      send(ws, { type: ws === opening ? "open" : "control", sessionId, viewer, owner, viewers });
+    }
+  }
+
+  function detach(id: string, session: Session, ws: WsSend) {
+    if (!session.viewers.delete(ws)) return;
+    if (session.owner === ws) session.owner = null;
+    announce(id, session);
   }
 
   function removeSession(id: string, session: Session) {
@@ -167,9 +201,13 @@ export function createPtyManager() {
 
     if (sessions.has(sessionId)) {
       const session = sessions.get(sessionId)!;
-      session.ws = ws;
-      resize(session, cols, rows);
-      send(ws, { type: "open", sessionId });
+      if (session.viewers.has(ws)) return;
+      if (!session.viewers.size) {
+        session.owner = ws;
+        resize(session, cols, rows);
+      }
+      session.viewers.set(ws, String(nextViewer++));
+      announce(sessionId, session, ws);
       if (session.scrollback.byteLength() > 0) {
         const data = Buffer.concat(session.scrollback.snapshot()).toString("utf8");
         send(ws, { type: "output", sessionId, data });
@@ -187,13 +225,15 @@ export function createPtyManager() {
     function publish(data: string) {
       if (!data) return;
       session.scrollback.append(Buffer.from(data, "utf8"));
-      send(session.ws, { type: "output", sessionId, data });
+      broadcast(session, { type: "output", sessionId, data });
     }
     const readChunk = (chunk: Buffer) => publish(decoder.write(chunk));
     async function poll() {
       while (sessions.get(sessionId) === session) {
         session.input.flush();
-        const congested = (session.ws?.getBufferedAmount() ?? 0) > MAX_BUFFERED_OUTPUT_BYTES;
+        const congested = Array.from(session.viewers.keys()).some(
+          (ws) => ws.getBufferedAmount() > MAX_BUFFERED_OUTPUT_BYTES,
+        );
         const result = congested ? "wait" : readOutput(session.fd, buffer, readChunk);
         if (result === "done") return;
         const idleMs = session.input.byteLength() > 0 ? 1 : 8;
@@ -222,7 +262,7 @@ export function createPtyManager() {
           } finally {
             removeSession(sessionId, session);
           }
-          send(session.ws, {
+          broadcast(session, {
             type: "exit",
             sessionId,
             exitCode: code,
@@ -236,7 +276,8 @@ export function createPtyManager() {
       session = {
         fd,
         pid: result.pid,
-        ws,
+        owner: ws,
+        viewers: new Map([[ws, String(nextViewer++)]]),
         scrollback: createRingBuffer(scrollbackBytes),
         input: createWriteQueue(
           (data) => fs.writeSync(fd, data, 0, data.length, null),
@@ -246,7 +287,7 @@ export function createPtyManager() {
       };
       sessions.set(sessionId, session);
 
-      send(ws, { type: "open", sessionId });
+      announce(sessionId, session, ws);
       void poll();
     } catch (err) {
       send(ws, { type: "error", sessionId, message: String(err) });
@@ -272,9 +313,26 @@ export function createPtyManager() {
       case "open":
         openSession(ws, msg);
         break;
+      case "acquire":
+      case "release":
+      case "transfer": {
+        const s = sessions.get(msg.sessionId);
+        if (!s?.viewers.has(ws)) break;
+        if (msg.type === "acquire" && !s.owner) s.owner = ws;
+        if (s.owner === ws) {
+          if (msg.type === "release") s.owner = null;
+          if (msg.type === "transfer") {
+            for (const [target, id] of s.viewers) {
+              if (id === msg.target) s.owner = target;
+            }
+          }
+        }
+        announce(msg.sessionId, s);
+        break;
+      }
       case "input": {
         const s = sessions.get(msg.sessionId);
-        if (s?.ws === ws && !s.input.push(Buffer.from(msg.data, "utf8"))) {
+        if (s?.owner === ws && !s.input.push(Buffer.from(msg.data, "utf8"))) {
           send(ws, {
             type: "error",
             sessionId: msg.sessionId,
@@ -285,12 +343,14 @@ export function createPtyManager() {
       }
       case "resize": {
         const s = sessions.get(msg.sessionId);
-        if (s?.ws === ws) resize(s, msg.cols, msg.rows);
+        if (s?.owner === ws) resize(s, msg.cols, msg.rows);
         break;
       }
       case "close": {
         const s = sessions.get(msg.sessionId);
-        if (s?.ws === ws) {
+        if (!s?.viewers.has(ws)) break;
+        detach(msg.sessionId, s, ws);
+        if (!s.viewers.size) {
           try {
             process.kill(s.pid, "SIGHUP");
           } catch {}
@@ -302,11 +362,7 @@ export function createPtyManager() {
   }
 
   function cleanup(ws: WsSend) {
-    for (const session of sessions.values()) {
-      if (session.ws === ws) {
-        session.ws = null;
-      }
-    }
+    for (const [id, session] of sessions) detach(id, session, ws);
   }
 
   function listSessions(): SessionMeta[] {

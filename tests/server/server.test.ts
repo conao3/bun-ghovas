@@ -1,3 +1,4 @@
+import type { ControlState } from "../../src/server/pty";
 import { type ChildProcess, spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import http from "node:http";
@@ -62,13 +63,15 @@ function handshake(origin: string): Promise<{ status: number; socket: Socket }> 
   });
 }
 
-async function openShell(sessionId: string, script: string, ready: string) {
+async function openShell(sessionId: string, script: string | null, ready: string) {
   const shell = path.join(dir, `${sessionId}.sh`);
-  await fs.writeFile(shell, `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+  if (script !== null) await fs.writeFile(shell, `#!/bin/sh\n${script}\n`, { mode: 0o755 });
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
   let output = "";
+  let control: ControlState | undefined;
   ws.addEventListener("message", (event) => {
     const msg = JSON.parse(event.data as string);
+    if (msg.type === "open" || msg.type === "control") control = msg;
     if (msg.type === "output") output += msg.data;
   });
   await new Promise((resolve, reject) => {
@@ -80,7 +83,7 @@ async function openShell(sessionId: string, script: string, ready: string) {
   const contains = (text: string) =>
     expect.poll(() => output.includes(text), { timeout: 8000 }).toBe(true);
   await contains(ready);
-  return { ws, send, contains };
+  return { ws, send, contains, control: () => control!, output: () => output };
 }
 
 describe("server", () => {
@@ -98,6 +101,86 @@ describe("server", () => {
     });
     expect(response.status).toBe(403);
   });
+
+  it("saves, restores and removes stream windows through the workspace API", async () => {
+    const endpoint = "http://127.0.0.1:" + port + "/workspace?name=streams";
+    const config = { uiMode: "horizontal-tabs", visible: true };
+    const rect = { x: 0, y: 0, width: 480, height: 320 };
+    const data = {
+      ...rect,
+      id: "log",
+      kind: "stream",
+      title: "Agent",
+      url: "https://example.com/events",
+    };
+    const nodes = [
+      {
+        id: data.id,
+        type: "window",
+        position: { x: 0, y: 0 },
+        width: rect.width,
+        height: rect.height,
+        data,
+      },
+    ];
+    const workspace = {
+      l3: [{ id: "a" }],
+      l2: [{ id: "b", parentL3: "a" }],
+      l1: [{ id: "c", parentL2: "b" }],
+      l0: [{ id: "d", parentL1: "c", viewport: { x: 0, y: 0, zoom: 1 }, nodes }],
+      layerConfig: { 0: config, 1: config, 2: config, 3: config },
+    };
+    const save = async () =>
+      (await fetch(endpoint, { method: "PUT", body: JSON.stringify({ workspace }) })).status;
+    const load = async () => (await fetch(endpoint)).json();
+    expect(await save()).toBe(200);
+    expect(await load()).toEqual({ workspace });
+    data.url = "file:///invalid";
+    expect(await save()).toBe(400);
+    nodes.pop();
+    expect(await save()).toBe(200);
+    expect(await load()).toEqual({ workspace });
+  });
+
+  it("shares output and enforces ownership through transfer, release and disconnect", async () => {
+    const script = "stty -echo; echo READY; while read line; do echo got:$line; stty size; done";
+    const a = await openShell("shared", script, "READY");
+    const b = await openShell("shared", null, "READY");
+    try {
+      const first = a.control().viewer;
+      const second = b.control().viewer;
+      expect(b.control().owner).toBe(first);
+      expect(b.control().viewers).toEqual([first, second]);
+      b.send({ type: "acquire" });
+      b.send({ type: "release" });
+      b.send({ type: "transfer", target: second });
+      b.send({ type: "input", data: "denied\n" });
+      b.send({ type: "resize", cols: 70, rows: 15 });
+      a.send({ type: "transfer", target: "absent" });
+      a.send({ type: "input", data: "first\n" });
+      await b.contains("got:first");
+      await b.contains("24 80");
+      a.send({ type: "transfer", target: second });
+      a.send({ type: "input", data: "stale\n" });
+      await expect.poll(() => b.control().owner).toBe(second);
+      b.send({ type: "input", data: "second\n" });
+      await a.contains("got:second");
+      b.send({ type: "release" });
+      await expect.poll(() => a.control().owner).toBeNull();
+      a.send({ type: "acquire" });
+      await expect.poll(() => b.control().owner).toBe(first);
+      a.ws.close();
+      await expect.poll(() => b.control().owner).toBeNull();
+      b.send({ type: "acquire" });
+      b.send({ type: "input", data: "alone\n" });
+      await b.contains("got:alone");
+      expect(b.output()).not.toMatch(/denied|stale/);
+    } finally {
+      a.ws.close();
+      b.send({ type: "close" });
+      b.ws.close();
+    }
+  }, 15000);
 
   it("delivers input larger than the PTY buffer in order", async () => {
     const received = path.join(dir, "received");

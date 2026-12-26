@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { isStreamUrl } from "../shared/workspaceValidation";
+import { TextField } from "./components/TextField";
 import { Plus } from "lucide-react";
 import { DialogTrigger, Popover, Dialog } from "react-aria-components";
 import { Button } from "./components/Button";
@@ -9,31 +11,32 @@ import { recordVisit } from "./lib/iframeUrlHistory";
 import { normalizeUrl } from "./lib/normalizeUrl";
 
 interface CreateWindowFabProps {
-  onCreateIframeWindow: (url: string) => void;
+  onCreateUrlWindow: (url: string, kind: "iframe" | "stream") => void;
   onCreateTerminalWindow: (sessionId?: string) => void;
   windowTitles?: Map<string, string>;
 }
 
 export function CreateWindowFab({
-  onCreateIframeWindow,
+  onCreateUrlWindow,
   onCreateTerminalWindow,
   windowTitles = new Map(),
 }: CreateWindowFabProps) {
-  const [urlModalOpen, setUrlModalOpen] = useState(false);
+  const [kind, setKind] = useState<"iframe" | "stream" | null>(null);
   const [url, setUrl] = useState("");
   const [sessionPickerOpen, setSessionPickerOpen] = useState(false);
 
   const handleOk = () => {
-    const normalized = normalizeUrl(url);
+    if (!kind || (kind === "stream" && !isStreamUrl(url.trim()))) return;
+    const normalized = kind === "stream" ? url.trim() : normalizeUrl(url);
     if (!normalized) return;
-    recordVisit(normalized);
-    onCreateIframeWindow(normalized);
-    setUrlModalOpen(false);
+    if (kind === "iframe") recordVisit(normalized);
+    onCreateUrlWindow(normalized, kind);
+    setKind(null);
     setUrl("");
   };
 
   const handleCancel = () => {
-    setUrlModalOpen(false);
+    setKind(null);
     setUrl("");
   };
 
@@ -89,10 +92,20 @@ export function CreateWindowFab({
                   }}
                   onPress={() => {
                     close();
-                    setUrlModalOpen(true);
+                    setKind("iframe");
                   }}
                 >
                   iframe
+                </Button>
+                <Button
+                  variant="ghost"
+                  style={{ justifyContent: "flex-start", padding: "6px 12px" }}
+                  onPress={() => {
+                    close();
+                    setKind("stream");
+                  }}
+                >
+                  Stream
                 </Button>
               </>
             )}
@@ -100,12 +113,12 @@ export function CreateWindowFab({
         </Popover>
       </DialogTrigger>
 
-      <Modal isOpen={urlModalOpen} onClose={handleCancel} ariaLabelledby="iframe-url-modal-title">
+      <Modal isOpen={kind !== null} onClose={handleCancel} ariaLabelledby="url-modal-title">
         <h2
-          id="iframe-url-modal-title"
+          id="url-modal-title"
           className="text-[11px] font-mono text-on-dark-weak uppercase tracking-wider mb-2"
         >
-          New iframe window
+          New {kind} window
         </h2>
         <form
           onSubmit={(e) => {
@@ -114,7 +127,22 @@ export function CreateWindowFab({
           }}
           className="flex flex-col gap-4"
         >
-          <UrlComboBox label="URL" value={url} onChange={setUrl} autoFocus />
+          {kind === "stream" ? (
+            <TextField
+              label="NDJSON or SSE URL"
+              value={url}
+              onChange={setUrl}
+              autoFocus
+              isRequired
+            />
+          ) : (
+            <UrlComboBox label="URL" value={url} onChange={setUrl} autoFocus />
+          )}
+          {kind === "stream" && url && !isStreamUrl(url.trim()) && (
+            <span className="text-error text-xs">
+              Enter an HTTP or HTTPS URL without credentials
+            </span>
+          )}
           <div className="flex gap-2 justify-end">
             <Button type="button" variant="secondary" onPress={handleCancel}>
               Cancel

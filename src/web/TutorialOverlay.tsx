@@ -22,7 +22,7 @@ const STEPS: TutorialStep[] = [
   {
     key: "create-window",
     title: "Create window",
-    description: "Open terminal or iframe windows from here.",
+    description: "Open terminal, stream or iframe windows from here.",
   },
   {
     key: "command-palette",

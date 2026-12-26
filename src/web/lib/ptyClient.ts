@@ -1,6 +1,9 @@
-import type { ClientMessage, ServerMessage } from "../../server/pty";
+import type { ClientMessage, ServerMessage, ControlState } from "../../server/pty";
 
 export interface PtyHandle {
+  acquire(): void;
+  release(): void;
+  transfer(target: string): void;
   sendInput(data: string): void;
   resize(cols: number, rows: number): void;
   close(): void;
@@ -14,6 +17,7 @@ export interface ConnectPtySessionOpts {
   cwd?: string;
   scrollbackMiB?: number;
   env?: Record<string, string>;
+  onControl: (control: ControlState) => void;
   onOpen: () => void;
   onOutput: (data: string) => void;
   onExit: (code: number | null, signal?: string) => void;
@@ -34,6 +38,7 @@ export function connectPtySession(opts: ConnectPtySessionOpts): PtyHandle {
     onError,
     onDisconnect,
   } = opts;
+  let owns = false;
   let { cols, rows } = opts;
   let state: "connecting" | "opening" | "open" | "finished" = "connecting";
 
@@ -87,12 +92,24 @@ export function connectPtySession(opts: ConnectPtySessionOpts): PtyHandle {
       return;
     switch (msg.type) {
       case "open":
-        if (state !== "opening") break;
-        state = "open";
-        clearTimeout(openTimeout);
-        send({ type: "resize", sessionId, cols, rows });
-        onOpen();
+      case "control": {
+        if (msg.type === "open") {
+          if (state !== "opening") break;
+          state = "open";
+          clearTimeout(openTimeout);
+          onOpen();
+        }
+        if (state !== "open") break;
+        if (typeof msg.viewer !== "string" || !Array.isArray(msg.viewers)) {
+          finish(() => onError("invalid terminal control state"));
+          return;
+        }
+        const previous = owns;
+        owns = msg.owner !== null && msg.owner === msg.viewer;
+        if (owns && !previous) send({ type: "resize", sessionId, cols, rows });
+        opts.onControl(msg);
         break;
+      }
       case "output":
         if (state === "open") onOutput(msg.data);
         break;
@@ -109,14 +126,23 @@ export function connectPtySession(opts: ConnectPtySessionOpts): PtyHandle {
   ws.addEventListener("close", () => finish(onDisconnect));
 
   return {
+    acquire() {
+      if (state === "open" && !owns) send({ type: "acquire", sessionId });
+    },
+    release() {
+      if (state === "open" && owns) send({ type: "release", sessionId });
+    },
+    transfer(target) {
+      if (state === "open" && owns) send({ type: "transfer", sessionId, target });
+    },
     sendInput(data) {
-      if (state === "open") send({ type: "input", sessionId, data });
+      if (state === "open" && owns) send({ type: "input", sessionId, data });
     },
     resize(c, r) {
       if (![c, r].every((n) => Number.isInteger(n) && n > 0 && n <= 32767)) return;
       cols = c;
       rows = r;
-      if (state === "open") send({ type: "resize", sessionId, cols, rows });
+      if (state === "open" && owns) send({ type: "resize", sessionId, cols, rows });
     },
     close() {
       if (state === "open" || state === "opening") send({ type: "close", sessionId });
