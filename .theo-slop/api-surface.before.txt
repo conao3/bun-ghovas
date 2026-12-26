@@ -1,0 +1,684 @@
+bun-ghovas at f36e9ab2e46dfeaa75152b468823f3832cc4cee3
+Private application. No package exports or bin. See package.json for scripts.
+HOST defaults to 127.0.0.1, PORT to 3000. SHELL defaults to /bin/sh.
+HTTP surface from src/server/index.ts (standard read verbs shown)
+GET / or /index.html, /main.js, /main.css
+GET /dev-events -> SSE rebuild
+GET /health -> {status,version,uptimeMs}
+GET /sessions -> {sessions: SessionMeta[]}
+GET /workspaces -> {names,current}
+POST /workspaces {name,workspace} -> {ok:true} (exclusive create)
+DELETE /workspaces/:name -> {ok:true}
+GET /workspace[?name=...] -> {workspace} or 404
+PUT /workspace[?name=...] {workspace} -> {ok:true}
+Names match [a-zA-Z0-9_-]+. Omitted name selects default, reserved for create/delete.
+Invalid layout or name returns 400. Origin checks apply to /ws and non-GET requests.
+GET /ws upgrades to WebSocket. See ClientMessage and ServerMessage below.
+
+Module contracts for regression comparison, including internal exports.
+tsc --noEmit false --declaration --emitDeclarationOnly --outDir /tmp/api30180 --rootDir .
+Ambient CSS declaration included manually.
+
+# src/native/main.d.ts
+export {};
+
+# src/server/closeOnExec.d.ts
+/** Keeps a PTY master out of shells spawned later, which could otherwise read it or hold it open. */
+export declare const setCloseOnExec: (fd: number) => void;
+
+# src/server/host.d.ts
+export declare function resolveHost(host: string | undefined): string;
+
+# src/server/index.d.ts
+export {};
+
+# src/server/pty.d.ts
+import type { SessionMeta } from "../shared/types.js";
+export type ClientMessage = {
+    type: "open";
+    sessionId: string;
+    shell?: string;
+    cwd?: string;
+    scrollbackMiB?: number;
+    env?: Record<string, string>;
+    cols: number;
+    rows: number;
+} | {
+    type: "acquire" | "release";
+    sessionId: string;
+} | {
+    type: "transfer";
+    sessionId: string;
+    target: string;
+} | {
+    type: "input";
+    sessionId: string;
+    data: string;
+} | {
+    type: "resize";
+    sessionId: string;
+    cols: number;
+    rows: number;
+} | {
+    type: "close";
+    sessionId: string;
+};
+export interface ControlState {
+    viewer: string;
+    owner: string | null;
+    viewers: string[];
+}
+export type ServerMessage = ({
+    type: "open" | "control";
+    sessionId: string;
+} & ControlState) | {
+    type: "error";
+    sessionId?: string;
+    message: string;
+} | {
+    type: "output";
+    sessionId: string;
+    data: string;
+} | {
+    type: "exit";
+    sessionId: string;
+    exitCode: number | null;
+    signal?: string;
+};
+interface WsSend {
+    send(data: string): void;
+    getBufferedAmount(): number;
+}
+export declare function createPtyManager(): {
+    handleMessage: (ws: WsSend, raw: string | Buffer) => void;
+    cleanup: (ws: WsSend) => void;
+    listSessions: () => SessionMeta[];
+};
+export {};
+
+# src/server/requestOrigin.d.ts
+export declare function isAllowedOrigin(headers: Headers): boolean;
+
+# src/server/ringBuffer.d.ts
+export interface RingBuffer {
+    append(chunk: Buffer): void;
+    snapshot(): Buffer[];
+    byteLength(): number;
+    clear(): void;
+}
+export declare function createRingBuffer(capBytes: number): RingBuffer;
+
+# src/server/workspaceStore.d.ts
+import type { WorkspaceState } from "../shared/types";
+export declare function isWorkspaceName(name: unknown): name is string;
+export declare function migrateFromLegacy(): Promise<void>;
+export declare function listWorkspaceNames(): Promise<string[]>;
+export declare function loadNamedWorkspace(name: string): Promise<WorkspaceState | null>;
+export declare function saveNamedWorkspace(name: string, state: Omit<WorkspaceState, "layers">, exclusive?: boolean): Promise<void>;
+export declare function deleteNamedWorkspace(name: string): Promise<void>;
+export declare function loadWorkspace(): Promise<WorkspaceState | null>;
+export declare function saveWorkspace(state: WorkspaceState): Promise<void>;
+
+# src/server/writeQueue.d.ts
+export interface WriteQueue {
+    /** Returns false, leaving the queue unchanged, when the data would exceed the capacity. */
+    push(data: Buffer): boolean;
+    flush(): void;
+    byteLength(): number;
+}
+/** Orders writes to a non-blocking descriptor and keeps whatever it does not accept yet. */
+export declare function createWriteQueue(write: (data: Buffer) => number, capacityBytes: number): WriteQueue;
+
+# src/shared/types.d.ts
+export interface SessionMeta {
+    id: string;
+    alive: boolean;
+    createdAt: number;
+}
+type WindowKind = "terminal" | "iframe" | "stream";
+export interface WindowState {
+    id: string;
+    kind: WindowKind;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    title: string;
+    sessionId?: string;
+    url?: string;
+    minimized?: boolean;
+    heightBeforeMinimize?: number;
+}
+export type LayerLevel = 0 | 1 | 2 | 3;
+export type LayerUiMode = "horizontal-tabs" | "floating" | "vertical-tabs";
+export interface WorkspaceNode {
+    id: string;
+    type: "window";
+    position: {
+        x: number;
+        y: number;
+    };
+    width: number;
+    height: number;
+    data: WindowState;
+}
+export interface L3Canvas {
+    id: string;
+    name?: string;
+}
+export interface L2Canvas {
+    id: string;
+    name?: string;
+    parentL3: string;
+}
+export interface L1Canvas {
+    id: string;
+    name?: string;
+    parentL2: string;
+}
+export interface L0Canvas {
+    id: string;
+    name?: string;
+    statusHint?: "ok" | "warn" | "err";
+    parentL1: string;
+    viewport: {
+        x: number;
+        y: number;
+        zoom: number;
+    };
+    nodes: WorkspaceNode[];
+}
+export interface LayerConfig {
+    uiMode: LayerUiMode;
+    visible: boolean;
+}
+export interface CanvasStateV2 {
+    id: string;
+    name?: string;
+    statusHint?: "ok" | "warn" | "err";
+}
+export interface LayerState {
+    canvases: CanvasStateV2[];
+    uiMode: LayerUiMode;
+    visible: boolean;
+}
+export interface WorkspaceState {
+    l3: L3Canvas[];
+    l2: L2Canvas[];
+    l1: L1Canvas[];
+    l0: L0Canvas[];
+    layerConfig: Record<LayerLevel, LayerConfig>;
+    layers: Record<LayerLevel, LayerState>;
+}
+export {};
+
+# src/shared/workspaceValidation.d.ts
+import type { WorkspaceState } from "./types";
+export declare function isStreamUrl(value: unknown): value is string;
+export declare function isWorkspaceLayout(value: unknown): value is Omit<WorkspaceState, "layers">;
+
+# src/web/App.d.ts
+import type { WorkspaceState } from "../shared/types";
+export declare const INITIAL_WORKSPACE: WorkspaceState;
+export declare function App(): import("react").JSX.Element;
+
+# src/web/Canvas.d.ts
+import type { RefObject } from "react";
+import type { L0Canvas, WorkspaceNode } from "../shared/types";
+interface CanvasProps {
+    canvasState: L0Canvas;
+    onCanvasChange: (next: L0Canvas) => void;
+    onUrlChange: (id: string, url: string) => void;
+    onAddWindow: (node: WorkspaceNode) => void;
+    focusedWindowId: string | null;
+    onFocusWindow: (id: string) => void;
+    stackOrder: ReadonlyMap<string, number>;
+    setZoomRef?: RefObject<((zoom: number) => void) | null>;
+    zoomToWindowRef: RefObject<((node: WorkspaceNode) => void) | null>;
+}
+export declare function Canvas({ canvasState, onCanvasChange, onUrlChange, onAddWindow, focusedWindowId, onFocusWindow, stackOrder, setZoomRef, zoomToWindowRef, }: CanvasProps): import("react").JSX.Element;
+export {};
+
+# src/web/CommandPalette.d.ts
+export interface Command {
+    id: string;
+    label: string;
+    category: string;
+    confirmTitle?: string;
+    confirm?: string;
+    run: () => void;
+}
+interface CommandPaletteProps {
+    isOpen: boolean;
+    onClose: () => void;
+    commands: Command[];
+}
+export declare function CommandPalette({ isOpen, onClose, commands }: CommandPaletteProps): import("react").JSX.Element;
+export {};
+
+# src/web/CreateWindowFab.d.ts
+interface CreateWindowFabProps {
+    onCreateUrlWindow: (url: string, kind: "iframe" | "stream") => void;
+    onCreateTerminalWindow: (sessionId?: string) => void;
+    windowTitles?: Map<string, string>;
+}
+export declare function CreateWindowFab({ onCreateUrlWindow, onCreateTerminalWindow, windowTitles, }: CreateWindowFabProps): import("react").JSX.Element;
+export {};
+
+# src/web/LayerBar.d.ts
+import type { WorkspaceState, LayerLevel, LayerUiMode } from "../shared/types";
+interface LayerBarProps {
+    workspace: WorkspaceState;
+    activeIds: Record<LayerLevel, string>;
+    onActiveChange: (level: LayerLevel, id: string) => void;
+    onUiModeChange: (level: LayerLevel, mode: LayerUiMode) => void;
+    onVisibilityChange: (level: LayerLevel, visible: boolean) => void;
+    onRenameCanvas: (level: LayerLevel, canvasId: string, name: string) => void;
+    onDuplicateCanvas: (level: LayerLevel, canvasId: string) => void;
+    onDeleteCanvas: (level: LayerLevel, canvasId: string) => void;
+    onNewCanvas: (level: LayerLevel) => void;
+    onReorderCanvas: (level: LayerLevel, activeId: string, overId: string) => void;
+}
+export declare function LayerBar({ workspace, activeIds, onActiveChange, onUiModeChange, onVisibilityChange, onRenameCanvas, onDuplicateCanvas, onDeleteCanvas, onNewCanvas, onReorderCanvas, }: LayerBarProps): import("react").JSX.Element;
+export {};
+
+# src/web/LayerStripFloating.d.ts
+import type { LayerLevel, LayerState } from "../shared/types";
+interface LayerStripFloatingProps {
+    level: LayerLevel;
+    layer: LayerState;
+    activeId: string;
+    floatingIndex: number;
+    onSelectionChange: (id: string) => void;
+    onUiModeChange: () => void;
+    onVisibilityChange: () => void;
+    onNewCanvas: () => void;
+}
+export declare function LayerStripFloating({ level, layer, activeId, floatingIndex, onSelectionChange, onUiModeChange, onVisibilityChange, onNewCanvas, }: LayerStripFloatingProps): import("react").JSX.Element;
+export {};
+
+# src/web/SessionPicker.d.ts
+interface SessionOpts {
+    shell?: string;
+    cwd?: string;
+    env?: Record<string, string>;
+}
+export interface TerminalSessionCtxValue {
+    createTerminalWindow: (sessionId: string, opts: SessionOpts) => void;
+    sessionOptsMap: Map<string, SessionOpts>;
+}
+export declare const TerminalSessionCtx: import("react").Context<TerminalSessionCtxValue | null>;
+interface SessionPickerProps {
+    isOpen: boolean;
+    onClose: () => void;
+    onAttach: (sessionId: string) => void;
+    windowTitles: Map<string, string>;
+}
+export declare function SessionPicker({ isOpen, onClose, onAttach, windowTitles }: SessionPickerProps): import("react").JSX.Element;
+export {};
+
+# src/web/Settings.d.ts
+import type { WorkspaceState, LayerLevel, LayerUiMode } from "../shared/types";
+interface SettingsProps {
+    isOpen: boolean;
+    onClose: () => void;
+    workspace: WorkspaceState;
+    activeIds: Record<LayerLevel, string>;
+    onUiModeChange: (level: LayerLevel, mode: LayerUiMode) => void;
+    onVisibilityChange: (level: LayerLevel, visible: boolean) => void;
+    onWorkspaceReplace: (next: WorkspaceState) => void;
+    currentWorkspaceName: string;
+    onWorkspaceCurrentChange: (name: string) => void;
+}
+export declare function Settings({ isOpen, onClose, workspace, activeIds, onUiModeChange, onVisibilityChange, onWorkspaceReplace, currentWorkspaceName, onWorkspaceCurrentChange, }: SettingsProps): import("react").JSX.Element;
+export {};
+
+# src/web/StatusBar.d.ts
+import type { WorkspaceState, LayerLevel } from "../shared/types";
+interface StatusBarProps {
+    workspace: WorkspaceState;
+    activeIds: Record<LayerLevel, string>;
+    activeCanvasWindowCount: number;
+    zoom: number;
+    focusedWindowTitle: string | null;
+    onCycleLayer: (level: LayerLevel) => void;
+    onSetZoom: (zoom: number) => void;
+}
+export declare function StatusBar({ workspace, activeIds, activeCanvasWindowCount, zoom, focusedWindowTitle, onCycleLayer, onSetZoom, }: StatusBarProps): import("react").JSX.Element;
+export {};
+
+# src/web/TutorialOverlay.d.ts
+interface TutorialOverlayProps {
+    onDone: () => void;
+}
+export declare function TutorialOverlay({ onDone }: TutorialOverlayProps): import("react").JSX.Element;
+export {};
+
+# src/web/Welcome.d.ts
+interface WelcomeProps {
+    onDismiss: () => void;
+}
+export declare function Welcome({ onDismiss }: WelcomeProps): import("react").JSX.Element;
+export {};
+
+# src/web/Window.d.ts
+import type { WindowState } from "../shared/types";
+export interface WindowCallbacks {
+    onFocus: (id: string) => void;
+    onClose: (id: string) => void;
+    onMinimize: (id: string) => void;
+    onUrlChange: (id: string, url: string) => void;
+    onRename: (id: string, title: string) => void;
+    onDuplicate: (id: string) => void;
+}
+interface WindowProps extends WindowCallbacks {
+    win: WindowState;
+    isFocused: boolean;
+}
+declare function WindowImpl({ win, isFocused, onFocus, onClose, onMinimize, onUrlChange, onRename, onDuplicate, }: WindowProps): import("react").JSX.Element;
+export declare const Window: import("react").MemoExoticComponent<typeof WindowImpl>;
+export {};
+
+# src/web/components/Button.d.ts
+import type { ButtonProps as RACButtonProps } from "react-aria-components";
+type ButtonVariant = "primary" | "secondary" | "ghost" | "destructive";
+interface ButtonProps extends RACButtonProps {
+    variant?: ButtonVariant;
+}
+export declare function Button({ variant, className, ...props }: ButtonProps): import("react").JSX.Element;
+export {};
+
+# src/web/components/Menu.d.ts
+import type { MenuItemProps } from "react-aria-components";
+import type { RefObject, ReactNode } from "react";
+interface ContextMenuProps {
+    isOpen: boolean;
+    onOpenChange: (open: boolean) => void;
+    triggerRef: RefObject<Element | null>;
+    onAction: (key: string) => void;
+    children: ReactNode;
+    autoFocus?: boolean;
+}
+export declare function ContextMenu({ isOpen, onOpenChange, triggerRef, onAction, children, autoFocus, }: ContextMenuProps): import("react").JSX.Element;
+export declare function MenuItem({ className, ...props }: MenuItemProps): import("react").JSX.Element;
+export {};
+
+# src/web/components/Modal.d.ts
+import type { ReactNode } from "react";
+interface ModalProps {
+    isOpen: boolean;
+    onClose: () => void;
+    children: ReactNode;
+    ariaLabel?: string;
+    ariaLabelledby?: string;
+    ariaDescribedby?: string;
+}
+export declare function Modal({ isOpen, onClose, children, ariaLabel, ariaLabelledby, ariaDescribedby, }: ModalProps): import("react").JSX.Element;
+export {};
+
+# src/web/components/Stream.d.ts
+export declare function Stream({ url }: {
+    url: string;
+}): import("react").JSX.Element;
+
+# src/web/components/Tabs.d.ts
+import type React from "react";
+import type { TabsProps as RACTabsProps, TabListProps, TabProps, TabPanelProps } from "react-aria-components";
+type Orientation = "horizontal" | "vertical";
+export declare function Tabs({ className, orientation, ...props }: RACTabsProps): React.JSX.Element;
+export declare function TabList<T extends object>({ className, orientation, ...props }: TabListProps<T> & {
+    orientation?: Orientation;
+}): React.JSX.Element;
+export declare function Tab({ className, orientation, variant, ref, ...props }: TabProps & {
+    orientation?: Orientation;
+    variant?: "default" | "layer" | "layer-l3" | "layer-vertical";
+    ref?: React.Ref<HTMLDivElement>;
+}): React.JSX.Element;
+export declare function TabPanel({ className, ...props }: TabPanelProps): React.JSX.Element;
+export {};
+
+# src/web/components/Terminal.d.ts
+interface TerminalProps {
+    sessionId: string;
+    shell?: string;
+    cwd?: string;
+    scrollbackMiB?: number;
+    env?: Record<string, string>;
+}
+export declare function Terminal({ sessionId, shell, cwd, scrollbackMiB, env }: TerminalProps): import("react").JSX.Element;
+export {};
+
+# src/web/components/TextField.d.ts
+import type { TextFieldProps as RACTextFieldProps } from "react-aria-components";
+import type { CSSProperties } from "react";
+interface TextFieldProps extends RACTextFieldProps {
+    label?: string;
+    inputStyle?: CSSProperties;
+}
+export declare function TextField({ label, inputStyle, className, ...props }: TextFieldProps): import("react").JSX.Element;
+export {};
+
+# src/web/components/UrlComboBox.d.ts
+import type { CSSProperties } from "react";
+interface UrlComboBoxProps {
+    value: string;
+    onChange: (value: string) => void;
+    label?: string;
+    "aria-label"?: string;
+    autoFocus?: boolean;
+    inputStyle?: CSSProperties;
+}
+export declare function UrlComboBox({ value, onChange, label, autoFocus, inputStyle, ...rest }: UrlComboBoxProps): import("react").JSX.Element;
+export {};
+
+# src/web/lib/LiveAnnouncer.d.ts
+import type { ReactNode } from "react";
+type AnnouncePoliteness = "polite" | "assertive";
+type AnnounceFunction = (message: string, politeness?: AnnouncePoliteness) => void;
+export declare function LiveAnnouncerProvider({ children }: {
+    children: ReactNode;
+}): import("react").JSX.Element;
+export declare function useAnnounce(): AnnounceFunction;
+export {};
+
+# src/web/lib/backendSettings.d.ts
+export interface BackendSettings {
+    shell: string;
+    cwd: string;
+    scrollbackMiB: number;
+}
+export declare function loadBackendSettings(): BackendSettings;
+export declare function saveBackendSettings(settings: BackendSettings): void;
+
+# src/web/lib/canvasGeometry.d.ts
+import type { NodeChange, Viewport } from "@xyflow/react";
+import type { WorkspaceNode } from "../../shared/types";
+export declare const MIN_ZOOM = 0.25;
+export declare const MAX_ZOOM = 2;
+export declare const MIN_WINDOW_WIDTH = 120;
+export declare const MIN_WINDOW_HEIGHT = 60;
+type Frame = {
+    width: number;
+    height: number;
+};
+export declare function fitWindowViewport(node: WorkspaceNode, frame: Frame): Viewport | null;
+export declare function applyWindowChanges(nodes: WorkspaceNode[], changes: Iterable<NodeChange>): WorkspaceNode[];
+export {};
+
+# src/web/lib/generalSettings.d.ts
+export declare function loadConfirmWindowClose(): boolean;
+export declare function saveConfirmWindowClose(value: boolean): void;
+
+# src/web/lib/iframeUrlHistory.d.ts
+export declare function loadHistory(): string[];
+export declare function recordVisit(url: string): void;
+
+# src/web/lib/layerTree.d.ts
+import type { WorkspaceState, LayerLevel, L0Canvas, L1Canvas, L2Canvas, L3Canvas, WorkspaceNode } from "../../shared/types";
+type BaseWorkspace = Pick<WorkspaceState, "l0" | "l1" | "l2" | "l3">;
+export declare function getActiveL3(ws: Pick<WorkspaceState, "l3">, activeIds: Record<LayerLevel, string>): L3Canvas;
+export declare function getActiveL2(ws: Pick<WorkspaceState, "l2" | "l3">, activeIds: Record<LayerLevel, string>): L2Canvas;
+export declare function getActiveL1(ws: Pick<WorkspaceState, "l1" | "l2" | "l3">, activeIds: Record<LayerLevel, string>): L1Canvas;
+export declare function getActiveL0(ws: Pick<WorkspaceState, "l0" | "l1" | "l2" | "l3">, activeIds: Record<LayerLevel, string>): L0Canvas;
+export declare function getChildrenAt(ws: WorkspaceState, level: LayerLevel, activeIds: Record<LayerLevel, string>): L3Canvas[] | L2Canvas[] | L1Canvas[] | L0Canvas[];
+export declare function completeWorkspaceTree(ws: BaseWorkspace): BaseWorkspace;
+export declare function appendCanvas(ws: BaseWorkspace, level: LayerLevel, activeIds: Record<LayerLevel, string>, newId: string): BaseWorkspace;
+export declare function removeSubtree(ws: BaseWorkspace, level: LayerLevel, canvasId: string): BaseWorkspace;
+export declare function duplicateSubtree(ws: BaseWorkspace, level: LayerLevel, canvasId: string, cloneNodes: (nodes: WorkspaceNode[]) => WorkspaceNode[]): BaseWorkspace;
+export declare function reorderCanvases(ws: BaseWorkspace, level: LayerLevel, activeId: string, overId: string): BaseWorkspace;
+export declare function computeLayers(ws: Pick<WorkspaceState, "l0" | "l1" | "l2" | "l3" | "layerConfig">): WorkspaceState["layers"];
+export {};
+
+# src/web/lib/normalizeUrl.d.ts
+export declare function normalizeUrl(raw: string): string;
+
+# src/web/lib/parseEnv.d.ts
+export declare function parseEnv(text: string): Record<string, string>;
+
+# src/web/lib/ptyClient.d.ts
+import type { ControlState } from "../../server/pty";
+export interface PtyHandle {
+    acquire(): void;
+    release(): void;
+    transfer(target: string): void;
+    sendInput(data: string): void;
+    resize(cols: number, rows: number): void;
+    close(): void;
+}
+export interface ConnectPtySessionOpts {
+    sessionId: string;
+    cols: number;
+    rows: number;
+    shell?: string;
+    cwd?: string;
+    scrollbackMiB?: number;
+    env?: Record<string, string>;
+    onControl: (control: ControlState) => void;
+    onOpen: () => void;
+    onOutput: (data: string) => void;
+    onExit: (code: number | null, signal?: string) => void;
+    onError: (message: string) => void;
+    onDisconnect: () => void;
+}
+export declare function connectPtySession(opts: ConnectPtySessionOpts): PtyHandle;
+
+# src/web/lib/shortcuts.d.ts
+export type ShortcutDef = {
+    id: string;
+    label: string;
+    mod: boolean;
+    shift: boolean;
+    alt: boolean;
+    key: string;
+};
+export declare function loadOverrides(): Record<string, string>;
+export declare function saveOverride(id: string, combo: string): void;
+export declare function clearOverride(id: string): void;
+export declare function clearAllOverrides(): void;
+export declare function normalizeCombo(combo: string): string;
+export declare function shortcutDefToCombo(def: ShortcutDef): string;
+export declare function eventToCombo(e: KeyboardEvent): string;
+export declare function parseComboToFields(combo: string): Pick<ShortcutDef, "mod" | "shift" | "alt" | "key">;
+export declare function getShortcutBinding(id: string): ShortcutDef;
+export declare const SHORTCUTS: ShortcutDef[];
+export declare function matchesShortcut(e: KeyboardEvent, def: ShortcutDef): boolean;
+export declare function isGlobalShortcut(e: KeyboardEvent): boolean;
+export declare function formatShortcut(def: ShortcutDef): string;
+
+# src/web/lib/stream.d.ts
+export interface StreamEvent {
+    id: number;
+    label: string;
+    text: string;
+    malformed: boolean;
+}
+export declare function filterEvents(events: StreamEvent[], filter: string): StreamEvent[];
+export declare const MAX_EVENTS = 500;
+export declare function tailStream(url: string, signal: AbortSignal, onBatch: (events: StreamEvent[]) => void): Promise<void>;
+
+# src/web/lib/toast.d.ts
+import type { ReactNode } from "react";
+export type ToastKind = "success" | "warning" | "error";
+export type Toast = {
+    id: string;
+    kind: ToastKind;
+    message: string;
+};
+type ToastContextValue = {
+    show: (kind: ToastKind, message: string) => void;
+};
+export declare function ToastProvider({ children }: {
+    children: ReactNode;
+}): import("react").JSX.Element;
+export declare function useToast(): ToastContextValue;
+export {};
+
+# src/web/lib/useFlowZoom.d.ts
+export declare function useFlowZoom(): number;
+
+# src/web/lib/useWorkspacePersistence.d.ts
+import type { WorkspaceState } from "../../shared/types";
+export declare function useWorkspacePersistence(workspace: WorkspaceState, setWorkspace: (next: WorkspaceState) => void): {
+    currentName: string;
+    switchCurrent: (name: string) => void;
+};
+
+# src/web/lib/workspaceClient.d.ts
+import type { WorkspaceState } from "../../shared/types";
+export declare function listWorkspaces(): Promise<{
+    names: string[];
+    current: string;
+}>;
+export declare function loadWorkspace(name?: string): Promise<WorkspaceState | null>;
+export declare function saveWorkspace(state: WorkspaceState, name?: string): Promise<void>;
+export declare function saveWorkspaceAs(name: string, ws: WorkspaceState): Promise<void>;
+export declare function deleteWorkspace(name: string): Promise<void>;
+
+# src/web/lib/workspaceMigration.d.ts
+import type { WorkspaceState } from "../../shared/types";
+export declare function migrateWorkspace(raw: unknown): WorkspaceState;
+
+# src/web/main.d.ts
+import "./index.css";
+
+# src/web/settings/AboutPanel.d.ts
+export declare function AboutPanel(): import("react").JSX.Element;
+
+# src/web/settings/BackendPanel.d.ts
+export declare function BackendPanel(): import("react").JSX.Element;
+
+# src/web/settings/GeneralPanel.d.ts
+export declare function GeneralPanel(): import("react").JSX.Element;
+
+# src/web/settings/KeyboardPanel.d.ts
+export declare function KeyboardPanel(): import("react").JSX.Element;
+
+# src/web/settings/LayersPanel.d.ts
+import type { WorkspaceState, LayerLevel, LayerUiMode } from "../../shared/types";
+export declare function LayersPanel(props: {
+    workspace: WorkspaceState;
+    activeIds: Record<LayerLevel, string>;
+    onUiModeChange: (level: LayerLevel, mode: LayerUiMode) => void;
+    onVisibilityChange: (level: LayerLevel, visible: boolean) => void;
+}): import("react").JSX.Element;
+
+# src/web/settings/PanelHeader.d.ts
+import type { LucideIcon } from "lucide-react";
+interface PanelHeaderProps {
+    icon: LucideIcon;
+    title: string;
+}
+export declare function PanelHeader({ icon: Icon, title }: PanelHeaderProps): import("react").JSX.Element;
+export {};
+
+# src/web/settings/WorkspacesPanel.d.ts
+import type { WorkspaceState } from "../../shared/types";
+export declare function WorkspacesPanel(props: {
+    workspace: WorkspaceState;
+    onWorkspaceReplace: (next: WorkspaceState) => void;
+    currentWorkspaceName: string;
+    onWorkspaceCurrentChange: (name: string) => void;
+}): import("react").JSX.Element;
+
+# src/web/css.d.ts
+declare module "*.css";

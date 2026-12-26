@@ -1,0 +1,90 @@
+{
+  "base": "f36e9ab2e46dfeaa75152b468823f3832cc4cee3",
+  "command": "make test",
+  "runner": "Vitest 5.1.2, Node 24.22.3, Bun 1.5.0, Linux x64",
+  "method": "Sequential fresh processes after one smoke run. Python perf_counter_ns around make including startup.",
+  "runs": [
+    {
+      "run": 1,
+      "wall_ms": 1787.431423,
+      "files": 18,
+      "passed": 122,
+      "failed": 0,
+      "exit": 0
+    },
+    {
+      "run": 2,
+      "wall_ms": 1529.587042,
+      "files": 18,
+      "passed": 122,
+      "failed": 0,
+      "exit": 0
+    },
+    {
+      "run": 3,
+      "wall_ms": 1541.590846,
+      "files": 18,
+      "passed": 122,
+      "failed": 0,
+      "exit": 0
+    },
+    {
+      "run": 4,
+      "wall_ms": 1517.877957,
+      "files": 18,
+      "passed": 122,
+      "failed": 0,
+      "exit": 0
+    },
+    {
+      "run": 5,
+      "wall_ms": 1540.309794,
+      "files": 18,
+      "passed": 122,
+      "failed": 0,
+      "exit": 0
+    },
+    {
+      "run": 6,
+      "wall_ms": 1471.835585,
+      "files": 18,
+      "passed": 122,
+      "failed": 0,
+      "exit": 0
+    },
+    {
+      "run": 7,
+      "wall_ms": 1492.201831,
+      "files": 18,
+      "passed": 122,
+      "failed": 0,
+      "exit": 0
+    },
+    {
+      "run": 8,
+      "wall_ms": 1473.622862,
+      "files": 18,
+      "passed": 122,
+      "failed": 0,
+      "exit": 0
+    },
+    {
+      "run": 9,
+      "wall_ms": 1383.687424,
+      "files": 18,
+      "passed": 122,
+      "failed": 0,
+      "exit": 0
+    },
+    {
+      "run": 10,
+      "wall_ms": 1571.537194,
+      "files": 18,
+      "passed": 122,
+      "failed": 0,
+      "exit": 0
+    }
+  ],
+  "median_ms": 1523.7324995,
+  "observed_flakes": []
+}
