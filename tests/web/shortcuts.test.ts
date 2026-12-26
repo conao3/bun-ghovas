@@ -25,10 +25,6 @@ function makeEvent(
 }
 
 describe("matchesShortcut", () => {
-  test("exact match returns true", () => {
-    expect(matchesShortcut(makeEvent({ ctrlKey: true }), def)).toBe(true);
-  });
-
   test("mod: true is satisfied by ctrlKey alone", () => {
     expect(matchesShortcut(makeEvent({ ctrlKey: true, metaKey: false }), def)).toBe(true);
   });

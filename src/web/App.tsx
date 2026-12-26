@@ -11,11 +11,9 @@ import type {
   LayerLevel,
   LayerUiMode,
   L0Canvas,
-  L1Canvas,
-  L2Canvas,
-  L3Canvas,
   WorkspaceNode,
 } from "../shared/types";
+import { BLANK_WORKSPACE } from "./lib/blankWorkspace";
 import { useWorkspacePersistence } from "./lib/useWorkspacePersistence";
 import {
   getActiveL0,
@@ -47,15 +45,21 @@ function readTutorialSeen(): boolean {
   }
 }
 
-const INITIAL_WORKSPACE_BASE = {
-  l3: [{ id: "default-l3", name: "L3" }] satisfies L3Canvas[],
-  l2: [{ id: "default-l2", name: "L2", parentL3: "default-l3" }] satisfies L2Canvas[],
-  l1: [{ id: "default-l1", name: "L1", parentL2: "default-l2" }] satisfies L1Canvas[],
+function readStartupMode(): "restore-last" | "blank" {
+  try {
+    const raw = localStorage.getItem("ghovas.startup-mode");
+    if (raw === "blank") return "blank";
+    return "restore-last";
+  } catch {
+    return "restore-last";
+  }
+}
+
+export const INITIAL_WORKSPACE: WorkspaceState = applyLayers({
+  ...BLANK_WORKSPACE,
   l0: [
     {
-      id: "canvas-1",
-      parentL1: "default-l1",
-      viewport: { x: 0, y: 0, zoom: 1 },
+      ...BLANK_WORKSPACE.l0[0]!,
       nodes: [
         {
           id: "w1",
@@ -127,20 +131,9 @@ const INITIAL_WORKSPACE_BASE = {
         },
       ],
     },
-    { id: "canvas-2", parentL1: "default-l1", viewport: { x: 0, y: 0, zoom: 1 }, nodes: [] },
-  ] satisfies L0Canvas[],
-  layerConfig: {
-    0: { uiMode: "horizontal-tabs" as LayerUiMode, visible: true },
-    1: { uiMode: "horizontal-tabs" as LayerUiMode, visible: true },
-    2: { uiMode: "horizontal-tabs" as LayerUiMode, visible: true },
-    3: { uiMode: "horizontal-tabs" as LayerUiMode, visible: true },
-  },
-};
-
-export const INITIAL_WORKSPACE: WorkspaceState = {
-  ...INITIAL_WORKSPACE_BASE,
-  layers: computeLayers(INITIAL_WORKSPACE_BASE),
-};
+    ...BLANK_WORKSPACE.l0.slice(1),
+  ],
+});
 
 const INITIAL_ACTIVE: Record<LayerLevel, string> = {
   0: "canvas-1",
@@ -157,7 +150,9 @@ function applyLayers(
 }
 
 export function App() {
-  const [workspace, setWorkspace] = useState<WorkspaceState>(INITIAL_WORKSPACE);
+  const [workspace, setWorkspace] = useState<WorkspaceState>(() =>
+    readStartupMode() === "blank" ? BLANK_WORKSPACE : INITIAL_WORKSPACE,
+  );
   const [activeIds, setActiveIds] = useState<Record<LayerLevel, string>>(INITIAL_ACTIVE);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);

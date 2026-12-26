@@ -4,6 +4,7 @@ import { Button } from "../components/Button";
 import { Modal } from "../components/Modal";
 import { TextField } from "../components/TextField";
 import type { WorkspaceState } from "../../shared/types";
+import { BLANK_WORKSPACE } from "../lib/blankWorkspace";
 import { INITIAL_WORKSPACE } from "../App";
 import { PanelHeader } from "./PanelHeader";
 import {
@@ -108,11 +109,15 @@ export function WorkspacesPanel(props: {
   async function handleDelete(name: string) {
     if (!window.confirm(`Delete workspace '${name}'? This cannot be undone.`)) return;
     try {
+      // Resolve the destination first so a failed read leaves the active workspace intact.
+      const fallback =
+        props.currentWorkspaceName === name
+          ? ((await loadWorkspace("default")) ?? BLANK_WORKSPACE)
+          : null;
       await deleteWorkspace(name);
-      if (props.currentWorkspaceName === name) {
+      if (fallback) {
+        props.onWorkspaceReplace(fallback);
         props.onWorkspaceCurrentChange("default");
-        const ws = await loadWorkspace("default");
-        if (ws !== null) props.onWorkspaceReplace(ws);
       }
       toast.show("success", `deleted workspace '${name}'`);
       await refreshList();

@@ -1,57 +1,62 @@
 import { useEffect, useRef, useState } from "react";
 import type { WorkspaceState } from "../../shared/types";
-import { INITIAL_WORKSPACE } from "../App";
+import { BLANK_WORKSPACE } from "./blankWorkspace";
 import { loadWorkspace, saveWorkspace } from "./workspaceClient";
 import { useToast } from "./toast";
-
-function readStartupMode(): "restore-last" | "blank" {
-  try {
-    const raw = localStorage.getItem("ghovas.startup-mode");
-    if (raw === "blank") return "blank";
-    return "restore-last";
-  } catch {
-    return "restore-last";
-  }
-}
 
 const CURRENT_KEY = "ghovas.workspace-current";
 
 function getCurrentWorkspaceName(): string {
-  return localStorage.getItem(CURRENT_KEY) ?? "default";
+  try {
+    return localStorage.getItem(CURRENT_KEY) ?? "default";
+  } catch {
+    return "default";
+  }
 }
 
 function setCurrentWorkspaceName(name: string): void {
-  localStorage.setItem(CURRENT_KEY, name);
+  try {
+    localStorage.setItem(CURRENT_KEY, name);
+  } catch {
+    // The in-memory selection still works without storage.
+  }
 }
 
 export function useWorkspacePersistence(
   workspace: WorkspaceState,
   setWorkspace: (next: WorkspaceState) => void,
 ) {
-  const hydratedRef = useRef(false);
+  const hydratedRef = useRef(workspace === BLANK_WORKSPACE);
   const toast = useToast();
   const [currentName, setCurrentName] = useState<string>(() => getCurrentWorkspaceName());
 
   useEffect(() => {
-    if (readStartupMode() === "blank") {
-      setWorkspace(INITIAL_WORKSPACE);
-      hydratedRef.current = true;
-      return;
-    }
+    if (workspace === BLANK_WORKSPACE) return;
+    let cancelled = false;
 
     loadWorkspace(currentName)
       .then((loaded) => {
+        if (cancelled || hydratedRef.current) return;
         if (loaded !== null) setWorkspace(loaded);
         hydratedRef.current = true;
       })
       .catch((err) => {
+        if (cancelled || hydratedRef.current) return;
         console.warn("Failed to load workspace:", err);
         toast.show("warning", "workspace load failed: " + (err as Error).message);
       });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
+  // Startup and workspace switches are selections, not edits.
+  const previous = useRef({ workspace, currentName });
   useEffect(() => {
-    if (!hydratedRef.current) return;
+    const last = previous.current;
+    previous.current = { workspace, currentName };
+    if (!hydratedRef.current || last.workspace === workspace || last.currentName !== currentName)
+      return;
     const timer = setTimeout(() => {
       saveWorkspace(workspace, currentName).catch((err) => {
         console.warn("Failed to save workspace:", err);
