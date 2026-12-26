@@ -1,5 +1,6 @@
 import tailwind from "bun-plugin-tailwind";
 import { watch } from "fs";
+import { resolveHost } from "./host";
 import { createPtyManager } from "./pty";
 import { isAllowedOrigin } from "./requestOrigin";
 import {
@@ -115,7 +116,7 @@ console.log("node-pty native module loaded successfully");
 
 const server = Bun.serve({
   port: PORT,
-  hostname: process.env.HOST,
+  hostname: resolveHost(process.env.HOST),
   idleTimeout: 0,
   async fetch(req, server) {
     const url = new URL(req.url);

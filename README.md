@@ -100,6 +100,10 @@ bun run dev
 
 ## Running
 
+The server listens on `127.0.0.1:3000` by default. Set `PORT` to change the port.
+To listen on all IPv4 interfaces, run `HOST=0.0.0.0 bun run dev`.
+Only do this on a trusted network because anyone who can reach the server can open a shell.
+
 ```sh
 bun run src/server/index.ts
 ```
@@ -108,7 +112,7 @@ bun run src/server/index.ts
 bun run scripts/pty-smoke.ts
 ```
 
-The smoke test creates its own terminal session on the local server. Set `PORT` to target a separate instance. To bind an instance to loopback only, set `HOST=127.0.0.1`.
+The smoke test creates its own terminal session on the local server. Set `PORT` to target a separate instance.
 
 The server answers WebSocket handshakes and non-GET requests with HTTP 403 when their `Origin` host does not match `Host` or `X-Forwarded-Host`. A reverse proxy must pass the public host in one of these headers. Clients that send no `Origin`, such as `curl` and the smoke test, are accepted.
 

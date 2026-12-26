@@ -6,7 +6,7 @@
 - Check everything: `nix develop --command make check` (nixfmt and oxfmt checks, oxlint and knip, tsc, Vitest).
 - Format: `nix develop --command make fmt`.
 - Test: `nix develop --command make test`. Tests run under Vitest.
-- Run the server: `nix develop --command make dev` (`PORT`, default 3000).
+- Run the server: `nix develop --command make dev` (defaults to `127.0.0.1:3000`). Set `PORT` to change the port or `HOST=0.0.0.0` to listen on all IPv4 interfaces.
 - PTY smoke test against a running server: `nix develop --command bun scripts/pty-smoke.ts`.
 
 ## Layout

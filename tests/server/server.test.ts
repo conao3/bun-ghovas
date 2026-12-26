@@ -15,7 +15,7 @@ beforeAll(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), "ghovas-server-"));
   server = spawn("bun", ["run", entry], {
     cwd: dir,
-    env: { ...process.env, PORT: "0", HOST: "127.0.0.1" },
+    env: { ...process.env, PORT: "0", HOST: undefined },
     stdio: ["ignore", "pipe", "inherit"],
   });
   port = await new Promise<number>((resolve, reject) => {
